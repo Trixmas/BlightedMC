@@ -6,7 +6,6 @@ import fr.moussax.blightedSMP.engine.entities.EntityManager;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.player.cinematic.WorkbenchCinematic;
 import org.bukkit.*;
-import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -23,15 +22,12 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Vector;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Handles progression triggers for the Echoing Twisted Orb, Blighted soul harvesting,
  * and the Forgotten Workbench awakening ritual.
  */
 public final class BlightedQuestListener implements Listener {
-    public static final int REQUIRED_RITUAL_SOULS = 10;
-
     private final BlightedSMP plugin = BlightedSMP.getInstance();
 
     @EventHandler(priority = EventPriority.LOW)
@@ -111,85 +107,15 @@ public final class BlightedQuestListener implements Listener {
         player.playSound(player.getLocation(), Sound.BLOCK_SCULK_CHARGE, 0.45f, 1.3f);
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) {
             return;
         }
 
-        Block clickedBlock = event.getClickedBlock();
-        if (clickedBlock == null || clickedBlock.getType() != Material.CRAFTING_TABLE) {
-            return;
-        }
-
-        Player player = event.getPlayer();
-        ItemStack mainHand = player.getInventory().getItemInMainHand();
-
-        if (!isEchoingTwistedOrb(mainHand)) {
-            return;
-        }
-
-        // The player is trying to interact with a Crafting Table while holding the Echoing Twisted Orb
-        if (hasEnoughSouls(mainHand, REQUIRED_RITUAL_SOULS)
-                && hasGlowInkSac(player)
-                && hasTwistedBanner(player)
-                && hasForgottenPattern(player)) {
+        var clickedBlock = event.getClickedBlock();
+        if (clickedBlock != null && WorkbenchCinematic.acceptInteraction(plugin, event.getPlayer(), clickedBlock)) {
             event.setCancelled(true);
-
-            if (WorkbenchCinematic.isRitualActiveAt(clickedBlock.getLocation())) {
-                return;
-            }
-
-            // Note: Consumables (Glowing Ink Sac & Forgotten Pattern) and soul reset
-            // are NOT consumed up-front. They are consumed only upon successful completion
-            // inside ForgottenWorkbenchCinematic, ensuring items are protected if interrupted.
-            new WorkbenchCinematic(plugin, player, clickedBlock, mainHand).start();
         }
-    }
-
-    private boolean isEchoingTwistedOrb(ItemStack item) {
-        if (item == null || item.getType() == Material.AIR) return false;
-        BlightedItem blightedItem = BlightedItem.fromItemStack(item);
-        return blightedItem != null && "ECHOING_TWISTED_ORB".equals(blightedItem.getItemId());
-    }
-
-    private boolean hasEnoughSouls(ItemStack item, int requiredSouls) {
-        if (item == null || !item.hasItemMeta()) return false;
-        NamespacedKey trappedSoulsKey = new NamespacedKey(plugin, "souls_trapped");
-        PersistentDataContainer persistentDataContainer = Objects.requireNonNull(item.getItemMeta()).getPersistentDataContainer();
-        Integer stored = persistentDataContainer.get(trappedSoulsKey, PersistentDataType.INTEGER);
-        return stored != null && stored >= requiredSouls;
-    }
-
-    private boolean hasGlowInkSac(Player player) {
-        ItemStack offHandItem = player.getInventory().getItemInOffHand();
-        if (offHandItem.getType() == Material.GLOW_INK_SAC && offHandItem.getAmount() >= 1) {
-            return true;
-        }
-        for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null && item.getType() == Material.GLOW_INK_SAC && item.getAmount() >= 1) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean hasForgottenPattern(Player player) {
-        for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null && item.getType() != Material.AIR) {
-                BlightedItem blighted = BlightedItem.fromItemStack(item);
-                if (blighted != null && "FORGOTTEN_PATTERN".equals(blighted.getItemId())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean hasTwistedBanner(Player player) {
-        ItemStack helmetItem = player.getInventory().getHelmet();
-        if (helmetItem == null || helmetItem.getType() == Material.AIR) return false;
-        BlightedItem blightedItem = BlightedItem.fromItemStack(helmetItem);
-        return blightedItem != null && "TWISTED_BANNER".equals(blightedItem.getItemId());
     }
 }

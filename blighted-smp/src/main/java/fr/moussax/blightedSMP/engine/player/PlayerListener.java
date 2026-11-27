@@ -43,6 +43,7 @@ public final class PlayerListener implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        FirstJoinCinematic.stopFor(player);
         clearTargetedMobs(player);
 
         BlightedPlayer blighted = BlightedPlayer.get(player);

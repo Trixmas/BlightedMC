@@ -5,129 +5,183 @@ import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.BlockState;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.ItemDisplay;
-import org.bukkit.entity.Player;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.MultipleFacing;
+import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.NonNull;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Executes the awakening ritual transforming an ordinary Crafting Table
- * into a Forgotten Workbench via the Echoing Twisted Orb and Glowing Ink Sac.
+ * Executes the one-time parasitic transmutation ritual that rewrites an ordinary Crafting Table
+ * into a Forgotten Workbench via the Echoing Twisted Orb, Glowing Ink Sac, and Forgotten Pattern.
  */
 public final class WorkbenchCinematic {
 
     private static final Map<Location, WorkbenchCinematic> ACTIVE_RITUALS = new ConcurrentHashMap<>();
 
+    private static final int HUNGER_END_TICK = 22;
+    private static final int CATALYST_ENTRY_TICKS = 10;
+    private static final int ETCHING_END_TICK = 68;
+    private static final int CONTORTION_END_TICK = 104;
+    private static final int SIGIL_PULSE_TICKS = 4;
+    private static final int EMERGENCE_END_TICK = 138;
+    private static final int REQUIRED_RITUAL_SOULS = 10;
+
+    private static final int[] HEARTBEAT_TICKS = {0, 16, 30, 42, 52, 60, 66};
+
+    private static final double MAX_PLAYER_DISTANCE_SQUARED = 400.0;
+    private static final double VIEWER_RADIUS_SQUARED = 576.0;
+    private static final double CORRUPTION_RADIUS = 3.2;
+    private static final double VEIN_SPAWN_CHANCE = 0.72;
+    private static final double ORB_FEED_HEIGHT = 1.54;
+    private static final double ORB_SURFACE_CLEARANCE = 0.30;
+    private static final double CATALYST_ORBIT_HEIGHT = 1.26;
+    private static final double TABLE_TOP_HEIGHT = 1.02;
+    private static final double GRID_NODE_SPACING = 0.28;
+    private static final double SIGIL_MIN_HALF_EXTENT = 0.55;
+    private static final double SIGIL_MAX_HALF_EXTENT = 1.75;
+
+    // Clockwise spiral across the 3x3 crafting grid, converging on the center slot [0, 0]
+    private static final int[][] GRID_SPIRAL_NODES = {
+            {-1, -1}, {0, -1}, {1, -1},
+            {1, 0}, {1, 1}, {0, 1},
+            {-1, 1}, {-1, 0}, {0, 0}
+    };
+
+    private static final Color SOUL_CYAN = Color.fromRGB(0, 220, 220);
+    private static final Particle.DustTransition GRID_ETCH_TRANSITION =
+            new Particle.DustTransition(Color.fromRGB(210, 255, 255), SOUL_CYAN, 0.95f);
+    private static final BlockData SCULK_VEIN_DATA = createSculkVein();
+    private static final BlockData HIDDEN_TABLE = Material.AIR.createBlockData();
+
     private final Plugin plugin;
     private final Player player;
     private final Block craftingTableBlock;
     private final Location tableCenter;
-    private final ItemStack orbItemStack;
+    private final World world;
+    private final ItemStack orbVisualStack;
+    private final int orbSlot;
+    private final NamespacedKey trappedSoulsKey;
+    private final NamespacedKey absorbedSoulKey;
 
-    private static final int[][] RITUAL_FIELD_OFFSETS = {
-            {-1, -2}, {0, -2}, {1, -2},
-            {-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {2, -1},
-            {-2, 0}, {-1, 0}, {0, 0}, {1, 0}, {2, 0},
-            {-2, 1}, {-1, 1}, {0, 1}, {1, 1}, {2, 1},
-            {-1, 2}, {0, 2}, {1, 2}
-    };
+    private final List<Block> veins = new ArrayList<>();
+    private final CinematicBlockChanges blockChanges = new CinematicBlockChanges();
+    private int shownVeins;
 
-    private ItemDisplay floatingOrbDisplay;
-    private ItemDisplay floatingInkDisplay;
-    private final Map<Location, BlockState> temporarySculkBlocks = new LinkedHashMap<>();
-    private BlockState originalCraftingTableState;
+    private ItemDisplay orbDisplay;
+    private ItemDisplay inkDisplay;
+    private ItemDisplay patternDisplay;
+    private BlockDisplay warpingTableDisplay;
+    private ItemDisplay workbenchDisplay;
+
+    private Location orbLaunchOrigin;
+    private Location inkLaunchOrigin;
+    private Location patternLaunchOrigin;
+
     private BukkitRunnable runningTask;
 
-    public WorkbenchCinematic(
-            @NonNull Plugin plugin,
-            @NonNull Player player,
-            @NonNull Block craftingTableBlock,
-            @NonNull ItemStack orbItemStack
-    ) {
-        this.plugin = Objects.requireNonNull(plugin, "plugin cannot be null");
-        this.player = Objects.requireNonNull(player, "player cannot be null");
-        this.craftingTableBlock = Objects.requireNonNull(craftingTableBlock, "craftingTableBlock cannot be null");
-        this.tableCenter = craftingTableBlock.getLocation().clone().add(0.5, 0.5, 0.5);
-        this.orbItemStack = Objects.requireNonNull(orbItemStack, "orbItemStack cannot be null");
+    private WorkbenchCinematic(Plugin plugin, Player player, Block craftingTableBlock) {
+        this.plugin = plugin;
+        this.player = player;
+        this.craftingTableBlock = craftingTableBlock;
+        this.tableCenter = craftingTableBlock.getLocation().add(0.5, 0.0, 0.5);
+        this.world = craftingTableBlock.getWorld();
+        this.orbVisualStack = player.getInventory().getItemInMainHand().clone();
+        this.orbSlot = player.getInventory().getHeldItemSlot();
+        this.trappedSoulsKey = new NamespacedKey(plugin, "souls_trapped");
+        this.absorbedSoulKey = new NamespacedKey(plugin, "cipher_absorbed_soul");
     }
 
-    public static boolean isRitualActiveAt(@NonNull Location location) {
-        Block block = location.getBlock();
-        return ACTIVE_RITUALS.containsKey(block.getLocation());
+    /**
+     * Handles an eligible main-hand interaction with a crafting table on the server thread.
+     * The ritual consumes the table and its ingredients only after revalidating them at completion.
+     *
+     * @return whether to suppress normal crafting, including when the table already has an active ritual
+     */
+    public static boolean acceptInteraction(@NonNull Plugin plugin, @NonNull Player player, @NonNull Block table) {
+        if (table.getType() != Material.CRAFTING_TABLE || player.getWorld() != table.getWorld()) return false;
+        if (!isRitualItem(player.getInventory().getItemInMainHand(), "ECHOING_TWISTED_ORB")) return false;
+
+        var ritual = new WorkbenchCinematic(plugin, player, table);
+        if (ritual.findIngredients(ritual.orbVisualStack).isEmpty()) return false;
+
+        var tableLocation = table.getLocation();
+        if (ACTIVE_RITUALS.containsKey(tableLocation)) return true;
+
+        ritual.start();
+        ACTIVE_RITUALS.put(tableLocation, ritual);
+        return true;
     }
 
     public static void cleanupAll() {
-        for (WorkbenchCinematic ritual : ACTIVE_RITUALS.values()) {
-            ritual.stop(false);
+        for (var ritual : ACTIVE_RITUALS.values()) {
+            ritual.stop();
         }
         ACTIVE_RITUALS.clear();
     }
 
-    public void start() {
-        Location blockLocation = craftingTableBlock.getLocation();
-        if (ACTIVE_RITUALS.containsKey(blockLocation)) {
-            return;
-        }
-        ACTIVE_RITUALS.put(blockLocation, this);
+    private void start() {
+        planCorruption(tableCenter);
 
         runningTask = new BukkitRunnable() {
             int tick = 0;
 
             @Override
             public void run() {
-                if (!player.isOnline()) {
-                    stop(false);
+                var isPlayerUnavailable = !player.isOnline() || player.isDead() || player.getWorld() != world;
+                if (isPlayerUnavailable || player.getLocation().distanceSquared(tableCenter) > MAX_PLAYER_DISTANCE_SQUARED) {
+                    stop();
                     return;
                 }
 
-                if (tableCenter.getWorld() == null
-                        || !tableCenter.getWorld().isChunkLoaded(tableCenter.getBlockX() >> 4, tableCenter.getBlockZ() >> 4)
-                        || player.getLocation().distanceSquared(tableCenter) > 400.0) {
-                    stop(false);
+                var isTableLoaded = world.isChunkLoaded(tableCenter.getBlockX() >> 4, tableCenter.getBlockZ() >> 4);
+                if (!isTableLoaded || craftingTableBlock.getType() != Material.CRAFTING_TABLE) {
+                    stop();
                     return;
                 }
 
-                if (craftingTableBlock.getType() != Material.CRAFTING_TABLE && tick < 140) {
-                    stop(false);
-                    return;
+                if (tick < ETCHING_END_TICK) {
+                    playHeartbeat(tick);
                 }
 
-                if (tick < 25) {
-                    updatePhase1Opening(tick);
-                } else if (tick == 25) {
-                    executePhase2Rejection();
-                } else if (tick < 70) {
-                    updatePhase3OrbInstability(tick);
-                } else if (tick < 105) {
-                    updatePhase4LivingSculkAndInk(tick);
-                } else if (tick < 140) {
-                    updatePhase5PatternAndEscalation(tick);
-                } else if (tick == 140) {
-                    executePhase6Overwrite();
-                } else if (tick <= 190) {
-                    updatePhase8SoulReformation(tick);
+                if (tick < HUNGER_END_TICK) {
+                    updateOrbHunger(tick);
+                } else if (tick < ETCHING_END_TICK) {
+                    updateGridEtching(tick);
+                } else if (tick == ETCHING_END_TICK) {
+                    executeParasiticLatch();
+                } else if (tick < CONTORTION_END_TICK) {
+                    updateTableContortion(tick);
+                } else if (tick < EMERGENCE_END_TICK) {
+                    if (tick == CONTORTION_END_TICK) {
+                        executeTransmutation();
+                    }
+                    var sigilStep = tick - CONTORTION_END_TICK;
+                    if (sigilStep < SIGIL_PULSE_TICKS) {
+                        spawnSquareSigilPulse(sigilStep);
+                    }
+                    updateSilentEmergence(tick);
                 } else {
-                    executePhase10ResonantRelease();
-                    consumeProgressionItems();
-                    stop(true);
+                    try {
+                        completeRitual();
+                    } finally {
+                        stop();
+                    }
                     return;
                 }
                 tick++;
@@ -136,83 +190,444 @@ public final class WorkbenchCinematic {
         runningTask.runTaskTimer(plugin, 1L, 1L);
     }
 
-    private void updatePhase1Opening(int tick) {
-        if (tableCenter.getWorld() == null) return;
-        ThreadLocalRandom random = ThreadLocalRandom.current();
+    /**
+     * Act 1: The Orb arcs from the player above the Crafting Table like a hungry organ,
+     * pulling floor corruption inward while bleeding souls down into the wood.
+     */
+    private void updateOrbHunger(int tick) {
+        var progress = tick / (double) HUNGER_END_TICK;
+        var eased = 1.0 - Math.pow(1.0 - progress, 2.0);
 
-        // Very subtle background ambience establishing that something is listening
         if (tick == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_HEARTBEAT, 0.75f, 0.5f);
-        } else if (tick == 12) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.8f, 0.75f);
-        } else if (tick == 18) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CHARGE, 0.6f, 0.5f);
+            orbLaunchOrigin = player.getLocation().add(0, 1.15, 0);
+            orbDisplay = spawnItemDisplay(orbLaunchOrigin, orbVisualStack, 0.78f);
+        } else if (tick == 11) {
+            world.playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.85f, 0.7f);
+        } else if (tick == 17) {
+            world.playSound(tableCenter, Sound.BLOCK_SCULK_CHARGE, 0.9f, 0.6f);
         }
 
-        // Ticks 0 - 19: Souls sparsely and organically roam the 5x5 ritual space
-        if (tick < 20) {
-            if (tick % 3 == 0) {
-                int[] offset = RITUAL_FIELD_OFFSETS[random.nextInt(RITUAL_FIELD_OFFSETS.length)];
-                double offsetX = offset[0] + (random.nextDouble() - 0.5) * 0.8;
-                double offsetZ = offset[1] + (random.nextDouble() - 0.5) * 0.8;
-                Location roamLocation = tableCenter.clone().add(offsetX, 0.15, offsetZ);
+        spreadCorruption(progress * 0.55);
 
-                // Irregular wandering velocity
-                Vector wanderVelocity = new Vector(random.nextDouble() - 0.5, 0.02, random.nextDouble() - 0.5).normalize().multiply(0.04);
-                tableCenter.getWorld().spawnParticle(Particle.SOUL, roamLocation, 0, wanderVelocity.getX(), wanderVelocity.getY(), wanderVelocity.getZ(), 0.05);
+        if (orbDisplay != null && orbDisplay.isValid()) {
+            var target = tableCenter.clone().add(0, ORB_FEED_HEIGHT, 0);
+            var current = interpolateArc(orbLaunchOrigin, target, eased, 0.35);
+            current.setYaw((float) (tick * 12.0));
+            orbDisplay.teleport(current);
 
-                // Occasional Sculk trace traveling along the ground toward the center
-                if (tick % 6 == 0) {
-                    Vector towardCenter = tableCenter.toVector().subtract(roamLocation.toVector()).setY(0).normalize().multiply(0.08);
-                    tableCenter.getWorld().spawnParticle(Particle.SCULK_CHARGE_POP, roamLocation, 1, towardCenter.getX(), 0.01, towardCenter.getZ(), 0.02);
-                }
-            }
-        }
+            var pulse = 0.78f + (float) (Math.sin(tick * 0.45) * 0.06);
+            setItemDisplayScale(orbDisplay, pulse);
 
-        // Ticks 20 - 24: Abrupt reaction! The roaming souls sharply turn and react toward the Crafting Table
-        else {
-            for (int reactIndex = 0; reactIndex < 3; reactIndex++) {
-                int[] offset = RITUAL_FIELD_OFFSETS[random.nextInt(RITUAL_FIELD_OFFSETS.length)];
-                Location reactLocation = tableCenter.clone().add(offset[0] * 0.8, 0.15, offset[1] * 0.8);
-                Vector snapToTable = tableCenter.toVector().subtract(reactLocation.toVector()).normalize().multiply(0.22);
-                tableCenter.getWorld().spawnParticle(Particle.SOUL, reactLocation, 0, snapToTable.getX(), 0.06, snapToTable.getZ(), 0.12);
-                tableCenter.getWorld().spawnParticle(Particle.SCULK_SOUL, reactLocation, 1, 0.02, 0.02, 0.02, 0.01);
-            }
-            if (tick == 20) {
-                tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CHARGE, 0.9f, 0.7f);
+            if (tick % 2 == 0) {
+                var tableTop = tableCenter.clone().add(0, TABLE_TOP_HEIGHT, 0);
+                var drain = tableTop.toVector().subtract(current.toVector()).normalize();
+                world.spawnParticle(Particle.SOUL, current, 0, drain.getX(), drain.getY(), drain.getZ(), 0.11);
             }
         }
     }
 
-    private void executePhase2Rejection() {
-        if (tableCenter.getWorld() == null) return;
+    /**
+     * Act 2: The Forgotten Pattern and Glow Ink Sac arc from the player and counter-orbit
+     * around the perimeter, leaving the 3x3 crafting grid unobstructed while tracing its 9 nodes
+     * in a clockwise spiral.
+     */
+    private void updateGridEtching(int tick) {
+        var relativeTick = tick - HUNGER_END_TICK;
+        var duration = ETCHING_END_TICK - HUNGER_END_TICK;
+        var progress = Math.clamp(relativeTick / (double) duration, 0.0, 1.0);
 
-        // Culmination of the area reacting: sudden violent Sculk bloom & rejection
-        tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.2f, 0.45f);
-        tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_HEARTBEAT, 1.3f, 0.7f);
-        tableCenter.getWorld().spawnParticle(Particle.SCULK_CHARGE_POP, tableCenter.clone().add(0, 0.6, 0), 16, 0.3, 0.2, 0.3, 0.05);
+        spreadCorruption(0.55 + progress * 0.45);
 
-        // Violently push the player backward away from the table
-        if (player.isOnline()) {
-            Vector knockback = player.getLocation().toVector().subtract(tableCenter.toVector());
-            knockback.setY(0);
-            if (knockback.lengthSquared() > 0.001) {
-                knockback.normalize().multiply(1.45).setY(0.42);
-            } else {
-                knockback = new Vector(0, 0.42, -1.45);
-            }
-            player.setVelocity(knockback);
-            player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_KNOCKBACK, 0.8f, 0.7f);
+        if (relativeTick == 0) {
+            var playerChest = player.getLocation().add(0, 1.1, 0);
+            inkLaunchOrigin = playerChest.clone();
+            patternLaunchOrigin = playerChest.clone();
+
+            inkDisplay = spawnItemDisplay(inkLaunchOrigin, new ItemStack(Material.GLOW_INK_SAC), 0.52f);
+            var patternItem = ItemRegistry.get("FORGOTTEN_PATTERN");
+            var patternStack = patternItem != null ? patternItem.toItemStack() : new ItemStack(Material.FLOWER_BANNER_PATTERN);
+            patternDisplay = spawnItemDisplay(patternLaunchOrigin, patternStack, 0.56f);
+
+            world.playSound(playerChest, Sound.ITEM_GLOW_INK_SAC_USE, 1.0f, 0.95f);
         }
 
-        // The Echoing Twisted Orb manifests ~1.35 blocks above the Crafting Table
-        Location orbSpawnLocation = tableCenter.clone().add(0, 1.35, 0);
-        floatingOrbDisplay = (ItemDisplay) tableCenter.getWorld().spawnEntity(orbSpawnLocation, EntityType.ITEM_DISPLAY);
-        floatingOrbDisplay.setPersistent(false);
-        floatingOrbDisplay.setItemStack(orbItemStack.clone());
-        floatingOrbDisplay.setTeleportDuration(1);
-        float scale = 0.85f;
-        floatingOrbDisplay.setTransformation(new Transformation(
+        var entryProgress = Math.clamp(relativeTick / (double) CATALYST_ENTRY_TICKS, 0.0, 1.0);
+        var easedEntry = 1.0 - Math.pow(1.0 - entryProgress, 2.2);
+
+        var orbLocation = tableCenter.clone().add(0, ORB_FEED_HEIGHT - progress * 0.14, 0);
+        if (orbDisplay != null && orbDisplay.isValid()) {
+            orbLocation.setYaw((float) (tick * 22.0));
+            orbDisplay.teleport(orbLocation);
+            var throb = 0.80f + (float) (Math.sin(relativeTick * 0.65) * 0.08);
+            setItemDisplayScale(orbDisplay, throb);
+        }
+
+        // Etch the 9 crafting grid nodes in a clockwise spiral once catalysts arrive
+        var etchProgress = Math.clamp((relativeTick - 4) / (double) (duration - 4), 0.0, 1.0);
+        var litNodes = Math.min(GRID_SPIRAL_NODES.length, 1 + (int) Math.floor(etchProgress * GRID_SPIRAL_NODES.length));
+        var activeNode = renderCraftingGridEtching(litNodes, relativeTick);
+
+        var orbitAngle = Math.toRadians(relativeTick * 14.0);
+        var orbitRadius = 0.86 * (1.0 - progress * 0.55);
+        var verticalBob = Math.sin(relativeTick * 0.28) * 0.04;
+
+        // Glow Ink Sac and Forgotten Pattern counter-orbit 180 degrees apart, angled inward toward the grid
+        updateOrbitingCatalyst(
+                inkDisplay,
+                inkLaunchOrigin,
+                orbitAngle,
+                orbitRadius,
+                CATALYST_ORBIT_HEIGHT + verticalBob,
+                easedEntry,
+                0.55,
+                0.52f
+        );
+        updateOrbitingCatalyst(
+                patternDisplay,
+                patternLaunchOrigin,
+                orbitAngle + Math.PI,
+                orbitRadius,
+                CATALYST_ORBIT_HEIGHT - verticalBob,
+                easedEntry,
+                0.38,
+                0.56f
+        );
+
+        if (entryProgress >= 0.7 && relativeTick % 2 == 0) {
+            if (inkDisplay != null && inkDisplay.isValid()) {
+                var inkLocation = inkDisplay.getLocation();
+                var drip = activeNode.toVector().subtract(inkLocation.toVector()).normalize();
+                world.spawnParticle(Particle.GLOW_SQUID_INK, inkLocation, 0, drip.getX(), drip.getY(), drip.getZ(), 0.14);
+            }
+            if (patternDisplay != null && patternDisplay.isValid()) {
+                var patternLocation = patternDisplay.getLocation();
+                var thread = activeNode.toVector().subtract(patternLocation.toVector()).normalize();
+                world.spawnParticle(Particle.SOUL, patternLocation, 0, thread.getX(), thread.getY(), thread.getZ(), 0.12);
+            }
+        }
+
+        if (relativeTick % 6 == 0) {
+            world.playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.8f, 0.85f + (float) progress * 0.35f);
+        }
+    }
+
+    private void updateOrbitingCatalyst(
+            ItemDisplay display,
+            Location launchOrigin,
+            double orbitAngle,
+            double orbitRadius,
+            double height,
+            double entryProgress,
+            double arcHeight,
+            float scale
+    ) {
+        if (display == null || !display.isValid()) return;
+
+        var targetOrbit = tableCenter.clone().add(
+                Math.cos(orbitAngle) * orbitRadius,
+                height,
+                Math.sin(orbitAngle) * orbitRadius
+        );
+        var current = interpolateArc(launchOrigin, targetOrbit, entryProgress, arcHeight);
+        var facingCenterYaw = (float) Math.toDegrees(Math.atan2(-Math.sin(orbitAngle), -Math.cos(orbitAngle)));
+        current.setYaw(facingCenterYaw);
+        current.setPitch(24.0f);
+        display.teleport(current);
+        setItemDisplayScale(display, scale);
+    }
+
+    private Location renderCraftingGridEtching(int litNodes, int relativeTick) {
+        var latestNode = tableCenter.clone().add(0, TABLE_TOP_HEIGHT, 0);
+        for (var index = 0; index < litNodes; index++) {
+            var gridOffset = GRID_SPIRAL_NODES[index];
+            var node = tableCenter.clone().add(
+                    gridOffset[0] * GRID_NODE_SPACING,
+                    TABLE_TOP_HEIGHT,
+                    gridOffset[1] * GRID_NODE_SPACING
+            );
+            latestNode = node;
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, node, 1, 0, 0, 0, 0, GRID_ETCH_TRANSITION);
+
+            if ((relativeTick + index) % 4 == 0) {
+                world.spawnParticle(Particle.GLOW, node.clone().add(0, 0.04, 0), 1, 0, 0, 0, 0);
+            }
+        }
+        return latestNode;
+    }
+
+    /**
+     * Act 3 Start: Ink and Pattern fuse into the etched grid, the Orb latches onto
+     * the top surface of the table, and a warping BlockDisplay replaces it on nearby clients.
+     */
+    private void executeParasiticLatch() {
+        removeItemDisplay(inkDisplay);
+        inkDisplay = null;
+        removeItemDisplay(patternDisplay);
+        patternDisplay = null;
+
+        var latchPoint = tableCenter.clone().add(0, 1.0 + ORB_SURFACE_CLEARANCE, 0);
+        if (orbDisplay != null && orbDisplay.isValid()) {
+            orbDisplay.teleport(latchPoint);
+            orbDisplay.setGlowing(true);
+            orbDisplay.setGlowColorOverride(SOUL_CYAN);
+            setItemDisplayScale(orbDisplay, 0.72f);
+        }
+
+        blockChanges.show(craftingTableBlock, HIDDEN_TABLE, getNearbyViewers());
+        warpingTableDisplay = spawnWarpingTableDisplay(tableCenter.clone().add(0, 0.5, 0));
+
+        player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 38, 0, false, false, false));
+
+        world.playSound(latchPoint, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 1.15f, 0.6f);
+        world.playSound(latchPoint, Sound.BLOCK_SCULK_CHARGE, 1.1f, 0.5f);
+        world.spawnParticle(Particle.GLOW_SQUID_INK, latchPoint, 16, 0.22, 0.08, 0.22, 0.03);
+        world.spawnParticle(Particle.SCULK_CHARGE_POP, latchPoint, 12, 0.22, 0.08, 0.22, 0.03);
+    }
+
+    /**
+     * Act 3 Contortion: Grounded to the floor, the Crafting Table twists, shudders,
+     * and compresses downward as the latched Orb digests it and pulls floor corruption inward.
+     */
+    private void updateTableContortion(int tick) {
+        var relativeTick = tick - (ETCHING_END_TICK + 1);
+        var duration = CONTORTION_END_TICK - (ETCHING_END_TICK + 1);
+        var progress = Math.clamp(relativeTick / (double) duration, 0.0, 1.0);
+        var eased = progress * progress;
+
+        if (relativeTick == 0) {
+            world.playSound(tableCenter, Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.1f, 0.95f);
+        }
+
+        var veinProgress = Math.clamp((relativeTick + 1) / (double) duration, 0.0, 1.0);
+        recedeCorruptionProgressively(veinProgress);
+
+        var tableScale = (float) (1.0 - eased * 0.62);
+        var groundedCenterY = 0.5 * tableScale;
+        var coreLocation = tableCenter.clone().add(0, groundedCenterY, 0);
+
+        if (warpingTableDisplay != null && warpingTableDisplay.isValid()) {
+            var twistAngle = (float) (Math.sin(relativeTick * 0.55) * (0.10 + progress * 0.36));
+            var spinYaw = (float) Math.toRadians(eased * 220.0);
+            var rotation = new Quaternionf()
+                    .rotateY(spinYaw)
+                    .rotateX(twistAngle)
+                    .rotateZ(-twistAngle * 0.75f);
+
+            var centeredOffset = new Vector3f(-0.5f * tableScale, -0.5f * tableScale, -0.5f * tableScale).rotate(rotation);
+            warpingTableDisplay.teleport(coreLocation);
+            warpingTableDisplay.setInterpolationDelay(0);
+            warpingTableDisplay.setTransformation(new Transformation(
+                    centeredOffset,
+                    new AxisAngle4f(rotation),
+                    new Vector3f(tableScale, tableScale, tableScale),
+                    new AxisAngle4f()
+            ));
+        }
+
+        if (orbDisplay != null && orbDisplay.isValid()) {
+            var latchedY = tableScale + (ORB_SURFACE_CLEARANCE * tableScale);
+            var orbLocation = tableCenter.clone().add(0, latchedY, 0);
+            orbLocation.setYaw((float) (relativeTick * 42.0));
+            orbDisplay.teleport(orbLocation);
+            setItemDisplayScale(orbDisplay, Math.max(0.28f, 0.72f * tableScale));
+        }
+
+        // Cohesive cyan & ink implosion threads tightening around the collapsing table
+        var implosionRadius = 1.65 * (1.0 - progress * 0.72);
+        for (var arm = 0; arm < 3; arm++) {
+            var angle = Math.toRadians((relativeTick * 18.0) + (arm * 120.0));
+            var source = coreLocation.clone().add(Math.cos(angle) * implosionRadius, 0.12, Math.sin(angle) * implosionRadius);
+            var pull = coreLocation.toVector().subtract(source.toVector()).normalize();
+            var particle = arm == 0 ? Particle.GLOW_SQUID_INK : Particle.SCULK_SOUL;
+            world.spawnParticle(particle, source, 0, pull.getX(), pull.getY(), pull.getZ(), 0.16);
+        }
+
+        if (relativeTick % 6 == 0) {
+            world.playSound(coreLocation, Sound.BLOCK_WOOD_BREAK, 0.65f + (float) progress * 0.45f, 0.5f);
+            world.playSound(coreLocation, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.85f, 0.8f + (float) progress * 0.45f);
+        }
+    }
+
+    /**
+     * Act 4: The compressed table and Orb collapse into a deep resonant hum,
+     * extruding the mutated Forgotten Workbench out of the center.
+     */
+    private void executeTransmutation() {
+        var core = tableCenter.clone().add(0, 0.35, 0);
+
+        removeItemDisplay(orbDisplay);
+        orbDisplay = null;
+        removeBlockDisplay(warpingTableDisplay);
+        warpingTableDisplay = null;
+        restoreCorruption();
+
+        world.playSound(core, Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN, 1.15f, 0.55f);
+        world.playSound(core, Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.2f, 0.65f);
+        world.playSound(core, Sound.BLOCK_ENCHANTMENT_TABLE_USE, 1.05f, 0.55f);
+
+        world.spawnParticle(Particle.FLASH, core, 1, 0, 0, 0, 0, SOUL_CYAN);
+        world.spawnParticle(Particle.SCULK_CHARGE_POP, core, 14, 0.2, 0.2, 0.2, 0.04);
+        world.spawnParticle(Particle.GLOW_SQUID_INK, core, 12, 0.18, 0.18, 0.18, 0.03);
+
+        var workbench = ItemRegistry.get("FORGOTTEN_WORKBENCH");
+        if (workbench == null) return;
+
+        workbenchDisplay = spawnItemDisplay(core, workbench.toItemStack(), 0.25f);
+        if (workbenchDisplay != null) {
+            workbenchDisplay.setGlowing(true);
+            workbenchDisplay.setGlowColorOverride(SOUL_CYAN);
+        }
+    }
+
+    /**
+     * Expands a sharp square sigil perimeter outward from the 1x1 table footprint,
+     * echoing the 3x3 crafting grid geometry.
+     */
+    private void spawnSquareSigilPulse(int step) {
+        var plane = tableCenter.clone().add(0, 0.2, 0);
+        var progress = (step + 1) / (double) SIGIL_PULSE_TICKS;
+        var eased = 1.0 - Math.pow(1.0 - progress, 1.8);
+        var halfExtent = SIGIL_MIN_HALF_EXTENT + (eased * (SIGIL_MAX_HALF_EXTENT - SIGIL_MIN_HALF_EXTENT));
+        var pointsPerSide = Math.max(6, (int) Math.round(halfExtent * 8.0));
+
+        for (var index = 0; index < pointsPerSide; index++) {
+            var offset = -halfExtent + ((2.0 * halfExtent * index) / pointsPerSide);
+            spawnSigilEdgePoint(plane.clone().add(offset, 0, -halfExtent), index);
+            spawnSigilEdgePoint(plane.clone().add(halfExtent, 0, offset), index);
+            spawnSigilEdgePoint(plane.clone().add(-offset, 0, halfExtent), index);
+            spawnSigilEdgePoint(plane.clone().add(-halfExtent, 0, -offset), index);
+        }
+    }
+
+    private void spawnSigilEdgePoint(Location point, int index) {
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0, GRID_ETCH_TRANSITION);
+        if (index % 3 == 0) {
+            world.spawnParticle(Particle.SCULK_SOUL, point, 1, 0, 0, 0, 0);
+        }
+    }
+
+    /**
+     * Act 5: Silent presentation of the Forgotten Workbench extruding upward
+     * inside a slow double-helix of soul wisps before collection.
+     */
+    private void updateSilentEmergence(int tick) {
+        if (workbenchDisplay == null || !workbenchDisplay.isValid()) return;
+
+        var relativeTick = tick - CONTORTION_END_TICK;
+        var duration = EMERGENCE_END_TICK - CONTORTION_END_TICK;
+        var progress = Math.clamp(relativeTick / (double) duration, 0.0, 1.0);
+        var easedLift = 1.0 - Math.pow(1.0 - progress, 2.2);
+
+        var scaleProgress = Math.clamp(relativeTick / 10.0, 0.0, 1.0);
+        var scale = 0.25f + (float) ((1.0 - Math.pow(1.0 - scaleProgress, 2.0)) * 0.57f);
+        setItemDisplayScale(workbenchDisplay, scale);
+
+        var displayLocation = tableCenter.clone().add(0, 0.35 + easedLift * 0.65, 0);
+        displayLocation.setYaw((float) (relativeTick * 11.0));
+        workbenchDisplay.teleport(displayLocation);
+
+        var helixAngle = Math.toRadians(relativeTick * 16.0);
+        var helixRadius = 0.56 * (1.0 - progress * 0.25);
+        for (var strand = 0; strand < 2; strand++) {
+            var angle = helixAngle + (strand * Math.PI);
+            var strandPosition = displayLocation.clone().add(Math.cos(angle) * helixRadius, -0.15 + progress * 0.2, Math.sin(angle) * helixRadius);
+            var particle = strand == 0 ? Particle.SCULK_SOUL : Particle.GLOW;
+            world.spawnParticle(particle, strandPosition, 1, 0, 0, 0, 0);
+        }
+    }
+
+    private void completeRitual() {
+        var inventory = player.getInventory();
+        var orb = inventory.getItemInMainHand();
+        if (inventory.getHeldItemSlot() != orbSlot || !orbVisualStack.isSimilar(orb)) return;
+
+        var ingredients = findIngredients(orb);
+        var workbench = ItemRegistry.get("FORGOTTEN_WORKBENCH");
+        if (ingredients.isEmpty() || workbench == null) return;
+
+        var overflow = inventory.addItem(workbench.toItemStack());
+        if (!overflow.isEmpty()) {
+            var dropped = world.dropItem(tableCenter.clone().add(0, 0.5, 0), overflow.values().iterator().next());
+            if (!dropped.isValid()) return;
+            dropped.setVelocity(new Vector(0, 0.12, 0));
+        }
+
+        consumeIngredients(ingredients.orElseThrow());
+        craftingTableBlock.setType(Material.AIR, false);
+        playCollectionEffects();
+    }
+
+    private void playCollectionEffects() {
+        var releaseOrigin = (workbenchDisplay != null && workbenchDisplay.isValid())
+                ? workbenchDisplay.getLocation()
+                : tableCenter.clone().add(0, 1.0, 0);
+
+        var playerChest = player.getLocation().add(0, 1.1, 0);
+        var toPlayer = playerChest.toVector().subtract(releaseOrigin.toVector());
+        if (toPlayer.lengthSquared() > 0.01) {
+            var direction = toPlayer.normalize();
+            for (var wisp = 0; wisp < 4; wisp++) {
+                world.spawnParticle(Particle.SCULK_SOUL, releaseOrigin, 0,
+                        direction.getX(), direction.getY(), direction.getZ(), 0.24 + wisp * 0.04);
+            }
+        }
+        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.75f, 0.75f);
+    }
+
+    private void playHeartbeat(int tick) {
+        for (var beat = 0; beat < HEARTBEAT_TICKS.length; beat++) {
+            if (HEARTBEAT_TICKS[beat] == tick) {
+                var volume = 0.8f + beat * 0.08f;
+                var pitch = 0.5f + beat * 0.08f;
+                world.playSound(tableCenter, Sound.ENTITY_WARDEN_HEARTBEAT, volume, pitch);
+                return;
+            }
+        }
+    }
+
+    private static Location interpolateArc(Location from, Location to, double progress, double arcHeight) {
+        var point = from.clone().add(to.toVector().subtract(from.toVector()).multiply(progress));
+        point.add(0, Math.sin(progress * Math.PI) * arcHeight, 0);
+        return point;
+    }
+
+    private ItemDisplay spawnItemDisplay(Location location, ItemStack stack, float scale) {
+        if (!(world.spawnEntity(location, EntityType.ITEM_DISPLAY) instanceof ItemDisplay display)) {
+            return null;
+        }
+        display.setPersistent(false);
+        display.setItemStack(stack);
+        display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+        display.setBrightness(new Display.Brightness(15, 15));
+        display.setTeleportDuration(1);
+        display.setInterpolationDuration(1);
+        setItemDisplayScale(display, scale);
+        return display;
+    }
+
+    private BlockDisplay spawnWarpingTableDisplay(Location centerLocation) {
+        if (!(world.spawnEntity(centerLocation, EntityType.BLOCK_DISPLAY) instanceof BlockDisplay display)) {
+            return null;
+        }
+        display.setPersistent(false);
+        display.setBlock(Material.CRAFTING_TABLE.createBlockData());
+        display.setBrightness(new Display.Brightness(15, 15));
+        display.setGlowing(true);
+        display.setGlowColorOverride(SOUL_CYAN);
+        display.setTeleportDuration(1);
+        display.setInterpolationDuration(1);
+        display.setTransformation(new Transformation(
+                new Vector3f(-0.5f, -0.5f, -0.5f),
+                new AxisAngle4f(),
+                new Vector3f(1f, 1f, 1f),
+                new AxisAngle4f()
+        ));
+        return display;
+    }
+
+    private static void setItemDisplayScale(ItemDisplay display, float scale) {
+        display.setInterpolationDelay(0);
+        display.setTransformation(new Transformation(
                 new Vector3f(0f, 0f, 0f),
                 new AxisAngle4f(),
                 new Vector3f(scale, scale, scale),
@@ -220,392 +635,175 @@ public final class WorkbenchCinematic {
         ));
     }
 
-    private void updatePhase3OrbInstability(int tick) {
-        if (floatingOrbDisplay == null || !floatingOrbDisplay.isValid() || tableCenter.getWorld() == null) return;
-
-        int relativeTick = tick - 26; // 0 to 43
-        double progress = relativeTick / 44.0;
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-
-        // Initially stable (relativeTick < 12), gradually becoming erratic, twitching and jerking
-        double jerkYaw = (relativeTick > 12) ? (random.nextDouble() - 0.5) * (15.0 + progress * 65.0) : 0.0;
-        double jerkPitch = (relativeTick > 12) ? (random.nextDouble() - 0.5) * (10.0 + progress * 45.0) : 0.0;
-        double rotationSpeed = 6.0 + (progress * progress * 35.0);
-        double angleDegrees = (relativeTick * rotationSpeed) + jerkYaw;
-
-        // Erratic downward dips toward the table as container loses containment
-        double suddenDip = (relativeTick > 15 && relativeTick % 6 == 0) ? -0.14 * progress : 0.0;
-        double yOffset = 1.35 + (Math.sin(relativeTick * 0.16) * 0.05) + suddenDip;
-        Location orbLocation = tableCenter.clone().add(
-                (random.nextDouble() - 0.5) * 0.06 * progress,
-                yOffset,
-                (random.nextDouble() - 0.5) * 0.06 * progress
-        );
-        orbLocation.setYaw((float) angleDegrees);
-        orbLocation.setPitch((float) jerkPitch);
-        floatingOrbDisplay.teleport(orbLocation);
-
-        // Sound cues: heartbeats and tendril clicks pacing the container breakdown
-        if (relativeTick % 14 == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_HEARTBEAT, 0.9f + (float) progress * 0.4f, 0.7f + (float) progress * 0.3f);
-        }
-        if (relativeTick % 8 == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.75f, 0.9f + random.nextFloat() * 0.3f);
-        }
-
-        // Souls escaping from the Orb in irregular bursts, pulled down toward the Crafting Table
-        int interval = Math.max(2, (int) (7 - progress * 5));
-        if (relativeTick % interval == 0) {
-            Vector leakDirection = new Vector(random.nextDouble() - 0.5, (random.nextDouble() - 0.3) * 0.4, random.nextDouble() - 0.5).normalize().multiply(0.18 + progress * 0.15);
-            tableCenter.getWorld().spawnParticle(Particle.SOUL, orbLocation, 0, leakDirection.getX(), leakDirection.getY(), leakDirection.getZ(), 0.1);
-            if (relativeTick % (interval * 2) == 0) {
-                tableCenter.getWorld().playSound(orbLocation, Sound.PARTICLE_SOUL_ESCAPE, 0.6f + (float) progress * 0.4f, 0.9f + random.nextFloat() * 0.4f);
-            }
-        }
-
-        // Escaped souls curving into inward pull toward the table
-        if (relativeTick > 18) {
-            for (int armIndex = 0; armIndex < 2; armIndex++) {
-                double angle = Math.toRadians((relativeTick * 18.0) + (armIndex * 180.0));
-                double radius = 1.6 - (progress * 0.4);
-                Location swirlLocation = tableCenter.clone().add(Math.cos(angle) * radius, 0.3 + Math.sin(angle * 2.0) * 0.15, Math.sin(angle) * radius);
-                Vector toTable = tableCenter.toVector().subtract(swirlLocation.toVector()).normalize().multiply(0.16 + progress * 0.12);
-                tableCenter.getWorld().spawnParticle(Particle.SOUL, swirlLocation, 0, toTable.getX(), -0.02, toTable.getZ(), 0.08);
-            }
+    private static void removeItemDisplay(ItemDisplay display) {
+        if (display != null && display.isValid()) {
+            display.remove();
         }
     }
 
-    private void updatePhase4LivingSculkAndInk(int tick) {
-        if (tableCenter.getWorld() == null) return;
-
-        int relativeTick = tick - 70; // 0 to 34
-        double progress = relativeTick / 35.0;
-
-        // Progressively corrupt the 5x5 modeled footprint in directional waves (outer edge -> inner field)
-        if (relativeTick == 0 || relativeTick == 8 || relativeTick == 16 || relativeTick == 24) {
-            corruptSculkFootprint(relativeTick / 8);
-            tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_SPREAD, 1.0f, 0.55f + (float) progress * 0.35f);
-        }
-
-        // Directional movement: sweeping Sculk and soul rotation along the outer field speeding up inwards
-        int outerPoints = 4;
-        for (int pointIndex = 0; pointIndex < outerPoints; pointIndex++) {
-            double angle = Math.toRadians((tick * (18.0 + progress * 16.0)) + (pointIndex * (360.0 / outerPoints)));
-            double outerRadius = 2.4 - (progress * 0.3);
-            Location sweepLocation = tableCenter.clone().add(Math.cos(angle) * outerRadius, 0.1, Math.sin(angle) * outerRadius);
-            tableCenter.getWorld().spawnParticle(Particle.SCULK_CHARGE_POP, sweepLocation, 1, 0.03, 0.01, 0.03, 0.01);
-            if (relativeTick % 3 == 0) {
-                tableCenter.getWorld().spawnParticle(Particle.SCULK_SOUL, sweepLocation, 1, 0.02, 0.02, 0.02, 0.01);
-            }
-        }
-
-        // Glowing Ink Sac display rises from the player and moves toward the field
-        if (relativeTick == 0 && floatingInkDisplay == null) {
-            Location inkSpawnLocation = (player.isOnline()) ? player.getLocation().add(0, 1.0, 0) : tableCenter.clone().add(0, 0.4, 0);
-            floatingInkDisplay = (ItemDisplay) tableCenter.getWorld().spawnEntity(inkSpawnLocation, EntityType.ITEM_DISPLAY);
-            floatingInkDisplay.setPersistent(false);
-            floatingInkDisplay.setItemStack(new ItemStack(Material.GLOW_INK_SAC));
-            floatingInkDisplay.setTeleportDuration(1);
-            float scale = 0.6f;
-            floatingInkDisplay.setTransformation(new Transformation(
-                    new Vector3f(0f, 0f, 0f),
-                    new AxisAngle4f(),
-                    new Vector3f(scale, scale, scale),
-                    new AxisAngle4f()
-            ));
-            tableCenter.getWorld().playSound(inkSpawnLocation, Sound.ITEM_GLOW_INK_SAC_USE, 1.0f, 1.1f);
-        }
-
-        if (floatingInkDisplay != null && floatingInkDisplay.isValid()) {
-            // Rise smoothly toward 0.8 blocks above the Crafting Table
-            double inkElevation = 0.4 + (progress * 0.45);
-            Location targetInkLocation = tableCenter.clone().add(0, inkElevation, 0);
-            targetInkLocation.setYaw((float) (tick * 22.0));
-            floatingInkDisplay.teleport(targetInkLocation);
-
-            // Releasing luminous ink droplets that spread across the Sculk field
-            if (relativeTick % 3 == 0) {
-                tableCenter.getWorld().spawnParticle(Particle.GLOW_SQUID_INK, targetInkLocation, 2, 0.08, 0.08, 0.08, 0.01);
-                tableCenter.getWorld().spawnParticle(Particle.GLOW, targetInkLocation, 2, 0.06, 0.06, 0.06, 0.01);
-            }
+    private static void removeBlockDisplay(BlockDisplay display) {
+        if (display != null && display.isValid()) {
+            display.remove();
         }
     }
 
-    private void updatePhase5PatternAndEscalation(int tick) {
-        if (tableCenter.getWorld() == null) return;
-
-        int relativeTick = tick - 105; // 0 to 34
-        double progress = relativeTick / 35.0;
-
-        // Floating Ink Sac hovers over table while ink markings lock into the Pattern geometry
-        if (floatingInkDisplay != null && floatingInkDisplay.isValid()) {
-            Location inkLocation = tableCenter.clone().add(0, 0.85 + Math.sin(tick * 0.25) * 0.04, 0);
-            inkLocation.setYaw((float) (tick * 35.0));
-            floatingInkDisplay.teleport(inkLocation);
+    private static BlockData createSculkVein() {
+        var data = Material.SCULK_VEIN.createBlockData();
+        if (data instanceof MultipleFacing vein) {
+            vein.setFace(BlockFace.DOWN, true);
         }
-
-        // Orb violently jerking and shuddering downward toward the table
-        if (floatingOrbDisplay != null && floatingOrbDisplay.isValid()) {
-            double violentDip = (relativeTick % 3 == 0) ? -0.16 : 0.0;
-            Location orbLocation = tableCenter.clone().add(0, 1.15 + violentDip, 0);
-            orbLocation.setYaw((float) (tick * 75.0));
-            floatingOrbDisplay.teleport(orbLocation);
-        }
-
-        // 1. The Ink locks into the shape of the Forgotten Pattern (segmented, indented rib/spine notches)
-        // connecting the outer field to the Orb and Crafting Table
-        Location orbPosition = (floatingOrbDisplay != null && floatingOrbDisplay.isValid())
-                ? floatingOrbDisplay.getLocation()
-                : tableCenter.clone().add(0, 1.15, 0);
-
-        double markingRadius = 2.1 - (progress);
-        for (int conduitIndex = 0; conduitIndex < 4; conduitIndex++) {
-            double angle = Math.toRadians((conduitIndex * 90.0) + (relativeTick * (12.0 + progress * 14.0)));
-            double coordinateX = Math.cos(angle) * markingRadius;
-            double coordinateZ = Math.sin(angle) * markingRadius;
-            Location groundMarkLocation = tableCenter.clone().add(coordinateX, 0.12, coordinateZ);
-
-            // Ground markings
-            tableCenter.getWorld().spawnParticle(Particle.GLOW_SQUID_INK, groundMarkLocation, 1, 0.02, 0.01, 0.02, 0.003);
-            tableCenter.getWorld().spawnParticle(Particle.GLOW, groundMarkLocation, 1, 0.015, 0.01, 0.015, 0.002);
-
-            // Lateral indents representing the BORDURE_INDENTED pattern notches
-            double perpAngle = angle + (Math.PI / 2.0);
-            double ribOffset = 0.22 * (1.0 - progress * 0.5);
-            Location ribLeft = groundMarkLocation.clone().add(Math.cos(perpAngle) * ribOffset, 0, Math.sin(perpAngle) * ribOffset);
-            Location ribRight = groundMarkLocation.clone().add(-Math.cos(perpAngle) * ribOffset, 0, -Math.sin(perpAngle) * ribOffset);
-            tableCenter.getWorld().spawnParticle(Particle.GLOW_SQUID_INK, ribLeft, 1, 0.005, 0.005, 0.005, 0.002);
-            tableCenter.getWorld().spawnParticle(Particle.GLOW_SQUID_INK, ribRight, 1, 0.005, 0.005, 0.005, 0.002);
-
-            // 2. Luminous ink lines physically connect the Orb down to the markings
-            Vector tetherVector = groundMarkLocation.toVector().subtract(orbPosition.toVector());
-            double step = 0.35;
-            for (double stepDistance = step; stepDistance < tetherVector.length(); stepDistance += step) {
-                Location tetherPoint = orbPosition.clone().add(tetherVector.clone().normalize().multiply(stepDistance));
-                tableCenter.getWorld().spawnParticle(Particle.GLOW, tetherPoint, 1, 0.01, 0.01, 0.01, 0.0);
-            }
-
-            // 3. Souls forcibly dragged inward through the pattern conduits into the Crafting Table
-            Vector pullToCenter = tableCenter.toVector().subtract(groundMarkLocation.toVector()).normalize().multiply(0.22 + progress * 0.15);
-            tableCenter.getWorld().spawnParticle(Particle.SOUL, groundMarkLocation, 0, pullToCenter.getX(), 0.04, pullToCenter.getZ(), 0.12);
-        }
-
-        // Wood distress on the Crafting Table as it is being physically overwhelmed
-        tableCenter.getWorld().spawnParticle(Particle.SCULK_CHARGE_POP, tableCenter.clone().add(0, 0.5, 0), 4, 0.25, 0.25, 0.25, 0.03);
-        if (relativeTick % 4 == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_WOOD_BREAK, 0.6f + (float) progress * 0.5f, 0.55f);
-            tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CHARGE, 0.9f, 0.75f + (float) progress * 0.45f);
-        }
+        return data;
     }
 
-    private void corruptSculkFootprint(int step) {
-        Block base = craftingTableBlock.getRelative(BlockFace.DOWN);
+    private void planCorruption(Location center) {
+        var reach = (int) CORRUPTION_RADIUS;
+        var radiusSquared = CORRUPTION_RADIUS * CORRUPTION_RADIUS;
+        var random = ThreadLocalRandom.current();
 
-        // Partition the 5x5 ritual field into 4 directional waves:
-        // step 0: outermost ring (corners and far edges, dist >= 2.2)
-        // step 1: intermediate ring (dist between 1.8 and 2.2)
-        // step 2: close ring (dist between 1.2 and 1.8)
-        // step 3: immediate neighbors (dist < 1.2)
-        for (int[] offset : RITUAL_FIELD_OFFSETS) {
-            int dx = offset[0];
-            int dz = offset[1];
-            double distance = Math.sqrt(dx * dx + dz * dz);
+        for (var offsetX = -reach; offsetX <= reach; offsetX++) {
+            for (var offsetZ = -reach; offsetZ <= reach; offsetZ++) {
+                if (offsetX == 0 && offsetZ == 0) continue;
+                var isOutsideRadius = offsetX * offsetX + offsetZ * offsetZ > radiusSquared;
+                var isSkipped = random.nextDouble() > VEIN_SPAWN_CHANCE;
+                if (isOutsideRadius || isSkipped) continue;
 
-            boolean matchesWave = switch (step) {
-                case 0 -> distance >= 2.2;
-                case 1 -> distance >= 1.7 && distance < 2.2;
-                case 2 -> distance >= 1.2 && distance < 1.7;
-                default -> distance < 1.2;
-            };
-
-            if (matchesWave) {
-                Block target = base.getRelative(dx, 0, dz);
-                if (target.getType().isSolid() && target.getType() != Material.SCULK && !temporarySculkBlocks.containsKey(target.getLocation())) {
-                    temporarySculkBlocks.put(target.getLocation(), target.getState());
-                    target.setType(Material.SCULK, false);
+                var ground = findGroundAir(center, offsetX, offsetZ);
+                if (ground != null) {
+                    veins.add(ground);
                 }
             }
         }
+        veins.sort(Comparator.comparingDouble((Block block) -> block.getLocation().distanceSquared(center)).reversed());
     }
 
-    private void executePhase6Overwrite() {
-        if (tableCenter.getWorld() == null) return;
-
-        // Sequence: corruption reverses inward, ink collapses, Orb plunges, table is overwritten
-        if (originalCraftingTableState == null) {
-            originalCraftingTableState = craftingTableBlock.getState();
+    private Block findGroundAir(Location center, int offsetX, int offsetZ) {
+        for (var offsetY = 1; offsetY >= -1; offsetY--) {
+            var block = center.clone().add(offsetX, offsetY, offsetZ).getBlock();
+            var floor = block.getRelative(BlockFace.DOWN);
+            if (block.getType().isAir() && floor.getType().isOccluding()) {
+                return block;
+            }
         }
-        craftingTableBlock.setType(Material.AIR, false);
-
-        if (floatingInkDisplay != null && floatingInkDisplay.isValid()) {
-            floatingInkDisplay.remove();
-            floatingInkDisplay = null;
-        }
-
-        // Sound: wood giving way + heavy sculk catalyst bloom and soul escape
-        tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_WOOD_BREAK, 1.25f, 0.5f);
-        tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.35f, 0.5f);
-        tableCenter.getWorld().playSound(tableCenter, Sound.PARTICLE_SOUL_ESCAPE, 1.2f, 0.45f);
-
-        // Dense burst of ink and souls collapsing into the table's empty footprint
-        tableCenter.getWorld().spawnParticle(Particle.GLOW_SQUID_INK, tableCenter, 25, 0.3, 0.3, 0.3, 0.05);
-        tableCenter.getWorld().spawnParticle(Particle.SCULK_SOUL, tableCenter, 50, 0.35, 0.35, 0.35, 0.06);
-        tableCenter.getWorld().spawnParticle(Particle.SOUL, tableCenter, 35, 0.25, 0.25, 0.25, 0.05);
+        return null;
     }
 
-    private void updatePhase8SoulReformation(int tick) {
-        if (tableCenter.getWorld() == null) return;
-
-        int relativeTick = tick - 151; // 0 to 39
-        double progress = relativeTick / 40.0;
-
-        // Remaining souls slowly reform where the table stood, rotate around the empty center, then tighten & compress
-        double radius = 1.3 * (1.0 - progress);
-        double outerAngle = Math.toRadians(relativeTick * (16.0 + progress * 24.0));
-        double innerAngle = Math.toRadians(-relativeTick * (22.0 + progress * 28.0));
-
-        for (int soulIndex = 0; soulIndex < 4; soulIndex++) {
-            double outerAngleOffset = outerAngle + (soulIndex * (Math.PI / 2.0));
-            Location outerLocation = tableCenter.clone().add(Math.cos(outerAngleOffset) * radius, 0.2 + Math.sin(outerAngleOffset) * 0.1, Math.sin(outerAngleOffset) * radius);
-            tableCenter.getWorld().spawnParticle(Particle.SOUL, outerLocation, 1, 0, 0, 0, 0);
-
-            double innerAngleOffset = innerAngle + (soulIndex * (Math.PI / 2.0));
-            Location innerLocation = tableCenter.clone().add(Math.cos(innerAngleOffset) * (radius * 0.65), 0.35 + Math.cos(innerAngleOffset) * 0.1, Math.sin(innerAngleOffset) * (radius * 0.65));
-            tableCenter.getWorld().spawnParticle(Particle.SCULK_SOUL, innerLocation, 1, 0, 0, 0, 0);
-        }
-
-        if (relativeTick == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.15f, 1.0f);
-        }
-
-        if (relativeTick % 10 == 0) {
-            tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.8f + (float) progress * 0.4f, 0.7f + (float) progress * 0.4f);
-            tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CHARGE, 0.7f + (float) progress * 0.4f, 0.8f + (float) progress * 0.4f);
+    private void spreadCorruption(double progress) {
+        var target = (int) Math.round(veins.size() * Math.clamp(progress, 0.0, 1.0));
+        var viewers = getNearbyViewers();
+        while (shownVeins < target) {
+            blockChanges.show(veins.get(shownVeins++), SCULK_VEIN_DATA, viewers);
         }
     }
 
-    private void executePhase10ResonantRelease() {
-        if (tableCenter.getWorld() == null) return;
+    private void recedeCorruptionProgressively(double progress) {
+        var target = (int) Math.round(veins.size() * (1.0 - Math.clamp(progress, 0.0, 1.0)));
+        var core = tableCenter.clone().add(0, 0.35, 0);
 
-        tableCenter.getWorld().playSound(tableCenter, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.45f, 0.85f);
-        tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.35f, 0.6f);
-        tableCenter.getWorld().playSound(tableCenter, Sound.BLOCK_SCULK_SHRIEKER_SHRIEK, 0.95f, 0.8f);
-        tableCenter.getWorld().spawnParticle(Particle.SONIC_BOOM, tableCenter.clone().add(0, 0.4, 0), 1, 0, 0, 0, 0);
-        tableCenter.getWorld().spawnParticle(Particle.FLASH, tableCenter.clone().add(0, 0.4, 0), 2, 0, 0, 0, 0, Color.fromRGB(0, 220, 220));
-        tableCenter.getWorld().spawnParticle(Particle.SCULK_SOUL, tableCenter.clone().add(0, 0.4, 0), 45, 0.35, 0.35, 0.35, 0.08);
-
-        restoreTemporarySculk();
-
-        if (floatingOrbDisplay != null && floatingOrbDisplay.isValid()) {
-            floatingOrbDisplay.remove();
-            floatingOrbDisplay = null;
-        }
-
-        // Spawn Forgotten Workbench as a dropped item in the world
-        BlightedItem workbench = ItemRegistry.get("FORGOTTEN_WORKBENCH");
-        if (workbench != null) {
-            ItemStack drop = workbench.toItemStack();
-            Location dropLocation = tableCenter.clone().add(0, 0.2, 0);
-            tableCenter.getWorld().dropItem(dropLocation, drop);
+        while (shownVeins > target) {
+            var vein = veins.get(--shownVeins);
+            var from = vein.getLocation().add(0.5, 0.15, 0.5);
+            var pull = core.toVector().subtract(from.toVector()).normalize();
+            world.spawnParticle(Particle.SCULK_SOUL, from, 0, pull.getX(), pull.getY(), pull.getZ(), 0.18);
+            blockChanges.restore(vein);
         }
     }
 
-    private void consumeProgressionItems() {
-        if (!player.isOnline()) return;
+    private void restoreCorruption() {
+        while (shownVeins > 0) {
+            blockChanges.restore(veins.get(--shownVeins));
+        }
+    }
 
-        // 1. Consume 1 Glowing Ink Sac (check offhand first, then storage)
-        ItemStack offHandItem = player.getInventory().getItemInOffHand();
-        if (offHandItem.getType() == Material.GLOW_INK_SAC && offHandItem.getAmount() >= 1) {
-            offHandItem.setAmount(offHandItem.getAmount() - 1);
-        } else {
-            for (ItemStack item : player.getInventory().getStorageContents()) {
-                if (item != null && item.getType() == Material.GLOW_INK_SAC && item.getAmount() >= 1) {
-                    item.setAmount(item.getAmount() - 1);
+    private List<Player> getNearbyViewers() {
+        var viewers = new ArrayList<Player>();
+        for (var candidate : world.getPlayers()) {
+            if (candidate.getLocation().distanceSquared(tableCenter) <= VIEWER_RADIUS_SQUARED) {
+                viewers.add(candidate);
+            }
+        }
+        return viewers;
+    }
+
+    private Optional<RitualIngredients> findIngredients(ItemStack orb) {
+        var inventory = player.getInventory();
+        if (!isRitualItem(inventory.getHelmet(), "TWISTED_BANNER")) return Optional.empty();
+
+        var orbMetadata = orb.getItemMeta();
+        if (orbMetadata == null) return Optional.empty();
+
+        var souls = orbMetadata.getPersistentDataContainer().getOrDefault(trappedSoulsKey, PersistentDataType.INTEGER, 0);
+        if (souls < REQUIRED_RITUAL_SOULS) return Optional.empty();
+
+        var offHand = inventory.getItemInOffHand();
+        var ink = offHand.getType() == Material.GLOW_INK_SAC ? offHand : null;
+        ItemStack pattern = null;
+        for (var item : inventory.getStorageContents()) {
+            if (item == null) continue;
+            if (ink == null && item.getType() == Material.GLOW_INK_SAC) {
+                ink = item;
+            }
+            if (pattern == null && isRitualItem(item, "FORGOTTEN_PATTERN")) {
+                pattern = item;
+            }
+            if (ink != null && pattern != null) {
+                return Optional.of(new RitualIngredients(ink, pattern, orb, orbMetadata));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isRitualItem(ItemStack stack, String itemId) {
+        var item = BlightedItem.fromItemStack(stack);
+        return item != null && itemId.equals(item.getItemId());
+    }
+
+    private void consumeIngredients(RitualIngredients ingredients) {
+        var orbMetadata = ingredients.orbMetadata();
+        var container = orbMetadata.getPersistentDataContainer();
+        container.set(trappedSoulsKey, PersistentDataType.INTEGER, 0);
+        container.set(absorbedSoulKey, PersistentDataType.BOOLEAN, false);
+
+        var lore = orbMetadata.getLore();
+        if (lore != null) {
+            for (var index = 0; index < lore.size(); index++) {
+                var line = lore.get(index);
+                if (line.contains("Souls Bound:") || line.contains("Souls trapped:")) {
+                    lore.set(index, "§8 Souls Bound: §d0 ☠");
                     break;
                 }
             }
+            orbMetadata.setLore(lore);
         }
 
-        // 2. Consume 1 Forgotten Pattern (check storage contents)
-        for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null && item.getType() != Material.AIR) {
-                BlightedItem blighted = BlightedItem.fromItemStack(item);
-                if (blighted != null && "FORGOTTEN_PATTERN".equals(blighted.getItemId())) {
-                    item.setAmount(item.getAmount() - 1);
-                    break;
-                }
-            }
-        }
-        resetOrbSouls();
+        ingredients.orb().setItemMeta(orbMetadata);
+        ingredients.ink().setAmount(ingredients.ink().getAmount() - 1);
+        ingredients.pattern().setAmount(ingredients.pattern().getAmount() - 1);
     }
 
-    private void resetOrbSouls() {
-        if (!player.isOnline()) return;
-        NamespacedKey trappedSoulsKey = new NamespacedKey(plugin, "souls_trapped");
-        NamespacedKey absorbedSoulKey = new NamespacedKey(plugin, "cipher_absorbed_soul");
-
-        for (ItemStack item : player.getInventory().getContents()) {
-            if (item != null && item.getType() != Material.AIR) {
-                BlightedItem blighted = BlightedItem.fromItemStack(item);
-                if (blighted != null && "ECHOING_TWISTED_ORB".equals(blighted.getItemId())) {
-                    ItemMeta meta = item.getItemMeta();
-                    if (meta != null) {
-                        PersistentDataContainer pdc = meta.getPersistentDataContainer();
-                        pdc.set(trappedSoulsKey, PersistentDataType.INTEGER, 0);
-                        pdc.set(absorbedSoulKey, PersistentDataType.BOOLEAN, false);
-                        List<String> lore = meta.getLore();
-                        if (lore != null) {
-                            for (int loreIndex = 0; loreIndex < lore.size(); loreIndex++) {
-                                String line = lore.get(loreIndex);
-                                if (line.contains("Souls Bound:") || line.contains("Souls trapped:")) {
-                                    lore.set(loreIndex, "§8 Souls Bound: §d0 ☠");
-                                    break;
-                                }
-                            }
-                            meta.setLore(lore);
-                        }
-                        item.setItemMeta(meta);
-                    }
-                }
-            }
-        }
+    private record RitualIngredients(ItemStack ink, ItemStack pattern, ItemStack orb, ItemMeta orbMetadata) {
     }
 
-    private void restoreTemporarySculk() {
-        for (BlockState state : temporarySculkBlocks.values()) {
-            state.update(true, false);
-        }
-        temporarySculkBlocks.clear();
-    }
-
-    public void stop(boolean completed) {
+    private void stop() {
         if (runningTask != null) {
-            try {
+            if (!runningTask.isCancelled()) {
                 runningTask.cancel();
-            } catch (IllegalStateException _) {
             }
             runningTask = null;
         }
 
-        if (floatingOrbDisplay != null && floatingOrbDisplay.isValid()) {
-            floatingOrbDisplay.remove();
-            floatingOrbDisplay = null;
-        }
+        removeItemDisplay(orbDisplay);
+        orbDisplay = null;
+        removeItemDisplay(inkDisplay);
+        inkDisplay = null;
+        removeItemDisplay(patternDisplay);
+        patternDisplay = null;
+        removeBlockDisplay(warpingTableDisplay);
+        warpingTableDisplay = null;
+        removeItemDisplay(workbenchDisplay);
+        workbenchDisplay = null;
 
-        if (floatingInkDisplay != null && floatingInkDisplay.isValid()) {
-            floatingInkDisplay.remove();
-            floatingInkDisplay = null;
-        }
-
-        if (!completed) {
-            restoreTemporarySculk();
-            if (originalCraftingTableState != null) {
-                originalCraftingTableState.update(true, false);
-                originalCraftingTableState = null;
-            }
-        } else {
-            originalCraftingTableState = null;
-        }
-        ACTIVE_RITUALS.remove(craftingTableBlock.getLocation());
+        blockChanges.restoreAll();
+        shownVeins = 0;
+        ACTIVE_RITUALS.remove(craftingTableBlock.getLocation(), this);
     }
 }
