@@ -76,18 +76,12 @@ public final class BlightedSounds {
     );
 
     public static final SoundSequence RESONANT_BLIGHTSTONE_CONSUME = new SoundSequence(
-            new SoundCue(Sound.BLOCK_POINTED_DRIPSTONE_HIT, 1.0f, 0.6f, 0L),
-            new SoundCue(Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.8f, 0.8f, 0L),
-            new SoundCue(Sound.BLOCK_POINTED_DRIPSTONE_HIT, 1.0f, 0.9f, 3L),
-            new SoundCue(Sound.BLOCK_POINTED_DRIPSTONE_HIT, 1.0f, 1.3f, 6L),
-            new SoundCue(Sound.BLOCK_POINTED_DRIPSTONE_HIT, 1.0f, 1.7f, 8L),
-            new SoundCue(Sound.BLOCK_SCULK_CATALYST_BLOOM, 0.9f, 1.3f, 8L),
-            new SoundCue(Sound.PARTICLE_SOUL_ESCAPE, 0.9f, 1.1f, 9L),
-            new SoundCue(Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 0.9f, 1.4f, 13L),
-            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.7f, 1.7f, 16L),
-            new SoundCue(Sound.BLOCK_AMETHYST_CLUSTER_BREAK, 1.2f, 1.3f, 18L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 0.8f, 1.2f, 18L),
-            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, 0.7f, 1.8f, 20L)
+            new SoundCue(Sound.BLOCK_CONDUIT_AMBIENT_SHORT, 0.85f, 1.25f, 0L),
+            new SoundCue(Sound.BLOCK_AMETHYST_CLUSTER_BREAK, 1.2f, 1.3f, 3L),
+            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 0.85f, 1.15f, 3L),
+            new SoundCue(Sound.PARTICLE_SOUL_ESCAPE, 1.0f, 1.05f, 4L),
+            new SoundCue(Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.05f, 0.7f, 12L),
+            new SoundCue(Sound.ENTITY_WARDEN_HEARTBEAT, 0.9f, 0.65f, 12L)
     );
 
     public static final SoundSequence FORGE_ITEM = new SoundSequence(
