@@ -2,7 +2,6 @@ package fr.moussax.blightedSMP.content.factions.twisted;
 
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Sound;
@@ -21,7 +20,7 @@ public final class TwistedWolf extends TwistedCreature {
 
         loot(loot -> loot
                 .maxDrops(2)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .blight(2, 0.015)
         );
     }
 

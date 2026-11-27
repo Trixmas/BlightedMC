@@ -15,8 +15,6 @@ import org.bukkit.generator.structure.Structure;
 
 import java.util.Random;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public class Watchling extends SpawnableEntity {
 
     private static final long TELEPORT_COOLDOWN = 4000;
@@ -44,7 +42,7 @@ public class Watchling extends SpawnableEntity {
         loot(loot -> loot
                 .maxDrops(2)
                 .drop(Material.ENDER_PEARL, 1, 2, 1.0)
-                .blight(5, 0.03, VERY_RARE)
+                .blight(5, 0.03)
         );
     }
 

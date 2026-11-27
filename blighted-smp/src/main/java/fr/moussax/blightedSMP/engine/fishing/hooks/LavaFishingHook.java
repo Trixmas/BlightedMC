@@ -184,9 +184,6 @@ public final class LavaFishingHook implements CustomFishingHook {
         World world = hookLocation.getWorld();
         if (world == null) return false;
 
-        world.spawnParticle(Particle.LAVA, hookLocation, 10, 0.3, 0.3, 0.3, 0.1);
-        world.playSound(hookLocation, Sound.BLOCK_LAVA_EXTINGUISH, 1.0f, 1.0f);
-
         Location playerLocation = player.getLocation();
         Vector velocity = CustomFishingHook.calculateLaunchVelocity(hookLocation, playerLocation);
 

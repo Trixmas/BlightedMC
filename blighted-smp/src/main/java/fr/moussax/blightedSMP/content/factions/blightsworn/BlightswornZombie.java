@@ -4,8 +4,6 @@ import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornZombie extends BlightswornBruteArchetype {
 
     public BlightswornZombie() {
@@ -23,8 +21,8 @@ public final class BlightswornZombie extends BlightswornBruteArchetype {
                 .drop(Material.ROTTEN_FLESH, 1, 2, 1.0)
                 .drop(Material.POTATO, 0.025)
                 .drop(Material.CARROT, 0.025)
-                .drop(Material.IRON_INGOT, 0.02, RARE)
-                .blight(2, 0.01, VERY_RARE)
+                .drop(Material.IRON_INGOT, 0.02)
+                .blight(2, 0.01)
         );
     }
 

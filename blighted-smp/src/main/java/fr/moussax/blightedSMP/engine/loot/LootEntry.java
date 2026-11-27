@@ -59,7 +59,7 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
      * @param result         loot result to execute
      * @param condition      condition for eligibility
      * @param amountProvider provider for drop quantity
-     * @param probability    chance of selection (0.0 to 1.0)
+     * @param probability    finite chance of selection from 0.0 through 1.0
      */
     record Probabilistic(
             LootResult result,
@@ -67,10 +67,14 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
             AmountProvider amountProvider,
             double probability
     ) implements LootEntry {
+        /** @throws IllegalArgumentException if the probability is outside the finite range from 0.0 through 1.0 */
         public Probabilistic {
             Objects.requireNonNull(result, "result cannot be null");
             Objects.requireNonNull(condition, "condition cannot be null");
             Objects.requireNonNull(amountProvider, "amountProvider cannot be null");
+            if (!(probability >= 0.0 && probability <= 1.0)) {
+                throw new IllegalArgumentException("Loot probability must be between 0 and 1, got " + probability);
+            }
         }
     }
 
@@ -80,7 +84,7 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
      * @param result         loot result to execute
      * @param condition      condition for eligibility
      * @param amountProvider provider for drop quantity
-     * @param weight         relative selection weight
+     * @param weight         finite, positive relative selection weight
      */
     record Weighted(
             LootResult result,
@@ -88,10 +92,14 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
             AmountProvider amountProvider,
             double weight
     ) implements LootEntry {
+        /** @throws IllegalArgumentException if the weight is zero, negative, or non-finite */
         public Weighted {
             Objects.requireNonNull(result, "result cannot be null");
             Objects.requireNonNull(condition, "condition cannot be null");
             Objects.requireNonNull(amountProvider, "amountProvider cannot be null");
+            if (!Double.isFinite(weight) || weight <= 0.0) {
+                throw new IllegalArgumentException("Loot weight must be finite and greater than zero, got " + weight);
+            }
         }
     }
 
@@ -103,6 +111,7 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
      * @param amount      provider for drop quantity
      * @param condition   condition for eligibility
      * @return new probabilistic entry
+     * @throws IllegalArgumentException if the probability is outside the finite range from 0.0 through 1.0
      */
     static LootEntry.Probabilistic probabilistic(
             LootResult result,
@@ -117,10 +126,11 @@ public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Wei
      * Creates a weighted loot entry.
      *
      * @param result    loot result to execute
-     * @param weight    relative selection weight
+     * @param weight    finite, positive relative selection weight
      * @param amount    provider for drop quantity
      * @param condition condition for eligibility
      * @return new weighted entry
+     * @throws IllegalArgumentException if the weight is zero, negative, or non-finite
      */
     static LootEntry.Weighted weighted(
             LootResult result,

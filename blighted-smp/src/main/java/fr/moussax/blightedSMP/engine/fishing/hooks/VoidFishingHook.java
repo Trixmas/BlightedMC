@@ -280,10 +280,6 @@ public final class VoidFishingHook implements CustomFishingHook {
         World world = hookLocation.getWorld();
         if (world == null) return false;
 
-        spawnVoidCollapseBurst(world, hookLocation);
-        player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.5f);
-        player.playSound(player.getLocation(), Sound.ITEM_TRIDENT_RETURN, 0.6f, 0.7f);
-
         Location playerLocation = player.getLocation();
         Vector velocity = CustomFishingHook.calculateLaunchVelocity(hookLocation, playerLocation);
 
@@ -303,17 +299,6 @@ public final class VoidFishingHook implements CustomFishingHook {
         }
 
         return success;
-    }
-
-    private void spawnVoidCollapseBurst(World world, Location center) {
-        for (int i = 0; i < 16; i++) {
-            double angle = (Math.PI * 2 / 16) * i;
-            Vector outward = new Vector(Math.cos(angle), 0.05, Math.sin(angle)).multiply(0.3);
-            world.spawnParticle(Particle.REVERSE_PORTAL, center, 0, outward.getX(), outward.getY(), outward.getZ(), 1.0);
-        }
-
-        world.spawnParticle(Particle.PORTAL, center, 30, 0.4, 0.6, 0.4, 0.1);
-        world.spawnParticle(Particle.END_ROD, center, 8, 0.1, 0.3, 0.1, 0.02);
     }
 
     @Override

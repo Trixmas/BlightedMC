@@ -8,7 +8,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
-import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -16,8 +15,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageEvent;
 
 import java.util.Random;
-
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
 
 public class Endersent extends SpawnableEntity {
 
@@ -48,8 +45,8 @@ public class Endersent extends SpawnableEntity {
                 .maxDrops(2)
                 .drop(Material.ENDER_PEARL, 4, 8, 1.0)
                 .drop(Material.ENDER_EYE, 1, 3, 0.31)
-                .drop("ENCHANTED_ENDER_PEARL", 1, 4, 0.11, RARE)
-                .blight(30, 0.03, VERY_RARE)
+                .drop("ENCHANTED_ENDER_PEARL", 1, 4, 0.11)
+                .blight(30, 0.03)
         );
 
         boss();

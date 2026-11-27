@@ -2,42 +2,30 @@ package fr.moussax.blightedSMP.engine.loot.results.blightstone;
 
 import fr.moussax.blightedSMP.engine.loot.LootContext;
 import fr.moussax.blightedSMP.engine.loot.LootResult;
-import org.bukkit.entity.Item;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.entity.Entity;
 
-/**
- * A {@link LootResult} that drops Resonant Blightstones at the loot origin.
- */
+import java.util.Optional;
+
+/** Drops a Resonant Blightstone containing the selected amount of Blight. */
 public final class ResonantBlightstoneResult implements LootResult {
 
     /**
-     * Drops the specified quantity of blightstones at the loot origin.
+     * Drops a blightstone at the loot origin and applies the selected velocity.
      *
-     * @param context loot context
-     * @param amount  quantity of Blight to drop
+     * @return the dropped blightstone, or empty if the world is unavailable or the spawn failed
      */
     @Override
-    public void execute(LootContext context, int amount) {
-        ItemStack blightstone = new ResonantBlightstoneItem(amount).get();
-        if (context.origin().getWorld() == null) return;
+    public Optional<Entity> execute(LootContext context, int amount) {
+        var origin = context.origin();
+        var world = origin.getWorld();
+        if (world == null) return Optional.empty();
 
-        Item droppedItem = context.origin().getWorld().dropItem(context.origin(), blightstone);
+        var droppedItem = world.dropItem(origin, new ResonantBlightstoneItem(amount).get());
+        if (!droppedItem.isValid()) return Optional.empty();
 
         if (context.velocity() != null) {
             droppedItem.setVelocity(context.velocity());
         }
-    }
-
-    /**
-     * Returns the display name for the blightstone drop.
-     *
-     * @param amount amount of Blight
-     * @return formatted display name
-     */
-    @Override
-    public String displayName(int amount) {
-        return amount > 1
-                ? "§3Resonant Blightstone §8(§3" + amount + "❖ Blight§8)"
-                : "§3Resonant Blightstone";
+        return Optional.of(droppedItem);
     }
 }

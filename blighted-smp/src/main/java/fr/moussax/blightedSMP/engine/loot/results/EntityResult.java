@@ -2,12 +2,13 @@ package fr.moussax.blightedSMP.engine.loot.results;
 
 import fr.moussax.blightedSMP.engine.loot.LootContext;
 import fr.moussax.blightedSMP.engine.loot.LootResult;
-import fr.moussax.bedrock.text.Formatter;
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -73,49 +74,32 @@ public final class EntityResult implements LootResult {
     }
 
     /**
-     * Spawns the entity at the loot origin and applies initial velocity and modifiers.
+     * Spawns the entity at the loot origin and applies its modifier and initial velocity.
      *
-     * @param context loot context
-     * @param amount  quantity parameter (unused for single entity spawn)
+     * @param amount unused for the single creature spawn
+     * @return the configured living entity, or empty if spawning failed
      */
     @Override
-    public void execute(LootContext context, int amount) {
-        LivingEntity spawned = null;
-
+    public Optional<Entity> execute(LootContext context, int amount) {
+        LivingEntity spawned;
         if (entityType != null) {
-            Object rawEntity = Objects.requireNonNull(context.origin().getWorld())
+            if (!entityType.isAlive()) return Optional.empty();
+            var rawEntity = Objects.requireNonNull(context.origin().getWorld())
                     .spawnEntity(context.origin(), entityType);
-
-            if (rawEntity instanceof LivingEntity living) {
-                spawned = living;
-            } else {
-                return;
-            }
-        } else if (customSpawner != null) {
+            if (!(rawEntity instanceof LivingEntity living)) return Optional.empty();
+            spawned = living;
+        } else {
             spawned = customSpawner.apply(context.origin());
         }
 
-        if (spawned != null) {
-            if (entityModifier != null) {
-                entityModifier.accept(spawned);
-            }
-            if (context.velocity() != null) {
-                spawned.setVelocity(context.velocity());
-            }
+        if (spawned == null || !spawned.isValid()) return Optional.empty();
+        if (entityModifier != null) {
+            entityModifier.accept(spawned);
+            if (!spawned.isValid()) return Optional.empty();
         }
-    }
-
-    /**
-     * Returns the formatted display name of the spawned entity type or generic description.
-     *
-     * @param amount drop quantity
-     * @return formatted display name
-     */
-    @Override
-    public String displayName(int amount) {
-        if (entityType != null) {
-            return Formatter.formatEnumName(entityType.name());
+        if (context.velocity() != null) {
+            spawned.setVelocity(context.velocity());
         }
-        return "Blighted Entity";
+        return Optional.of(spawned);
     }
 }

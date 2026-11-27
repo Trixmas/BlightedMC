@@ -12,8 +12,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.util.Vector;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornZombifiedPiglin extends BlightswornEliteArchetype {
 
     private static final double CHARGE_RANGE = 12.0;
@@ -36,8 +34,8 @@ public final class BlightswornZombifiedPiglin extends BlightswornEliteArchetype 
                 .maxDrops(3)
                 .drop(Material.ROTTEN_FLESH, 2, 6, 1.0)
                 .drop(Material.GOLD_NUGGET, 2, 6, 1.0)
-                .drop(Material.GOLD_INGOT, 1, 2, 0.15, RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(Material.GOLD_INGOT, 1, 2, 0.15)
+                .blight(5, 0.04)
         );
     }
 

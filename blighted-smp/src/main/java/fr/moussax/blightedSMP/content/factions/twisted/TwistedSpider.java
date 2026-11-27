@@ -1,6 +1,5 @@
 package fr.moussax.blightedSMP.content.factions.twisted;
 
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
@@ -27,7 +26,7 @@ public final class TwistedSpider extends TwistedCreature {
                 .maxDrops(3)
                 .drop(Material.STRING, 0, 2, 1.0)
                 .drop(Material.SPIDER_EYE, 0, 1, 0.33)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .blight(2, 0.015)
         );
     }
 

@@ -1,6 +1,7 @@
 package fr.moussax.blightedSMP.content.factions.blightsworn;
 
 import org.bukkit.Location;
+import fr.moussax.blightedSMP.engine.loot.results.ItemResult;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
@@ -13,8 +14,6 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornPiglin extends BlightswornEliteArchetype {
 
     private static final double DASH_RANGE = 14.0;
@@ -25,8 +24,8 @@ public final class BlightswornPiglin extends BlightswornEliteArchetype {
         loot(loot -> loot
                 .drop(Material.GOLD_NUGGET, 2, 6, 1.0)
                 .drop(Material.GOLD_INGOT, 1, 3, 0.4)
-                .damagedItem(Material.CROSSBOW, 0.10, 0.80, 0.1, RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(ItemResult.of(Material.CROSSBOW).remainingDurability(0.10, 0.80), 0.1)
+                .blight(5, 0.04)
         );
         setDamage(8);
         setDroppedExp(16);

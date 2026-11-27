@@ -13,6 +13,8 @@ import java.util.List;
  * A probabilistic {@link LootSelectionStrategy} that adjusts drop chances using the player's looting level.
  */
 public final class LootingAwareProbabilisticStrategy implements LootSelectionStrategy {
+    private static final double LOOTING_BONUS_PER_LEVEL = 0.10;
+
     private final int maxDrops;
 
     /**
@@ -29,7 +31,7 @@ public final class LootingAwareProbabilisticStrategy implements LootSelectionStr
     }
 
     /**
-     * Selects loot entries probabilistically, adjusting probabilities by weapon looting level.
+     * Increases each base chance by 10 percent per Looting level, capped at a guaranteed drop.
      *
      * @param validEntries list of eligible entries
      * @param context      loot context containing player and RNG state
@@ -45,8 +47,8 @@ public final class LootingAwareProbabilisticStrategy implements LootSelectionStr
                 selected.add(entry);
                 continue;
             }
-            double adjustedProbability = adjustForLooting(probabilisticEntry.probability(), lootingLevel);
-            if (context.random().nextDouble() <= adjustedProbability) {
+            var adjustedProbability = adjustForLooting(probabilisticEntry.probability(), lootingLevel);
+            if (context.random().nextDouble() < adjustedProbability) {
                 selected.add(entry);
             }
         }
@@ -58,6 +60,10 @@ public final class LootingAwareProbabilisticStrategy implements LootSelectionStr
         });
     }
 
+    static double adjustForLooting(double probability, int lootingLevel) {
+        return Math.min(1.0, probability * (1.0 + lootingLevel * LOOTING_BONUS_PER_LEVEL));
+    }
+
     private int extractLootingLevel(LootContext context) {
         if (context.blightedPlayer() == null) {
             return 0;
@@ -65,9 +71,5 @@ public final class LootingAwareProbabilisticStrategy implements LootSelectionStr
 
         ItemStack weapon = context.blightedPlayer().getPlayer().getInventory().getItemInMainHand();
         return weapon.getEnchantmentLevel(Enchantment.LOOTING);
-    }
-
-    private double adjustForLooting(double baseProbability, int lootingLevel) {
-        return Math.min(1.0, baseProbability * (1.0 + lootingLevel * 0.1));
     }
 }

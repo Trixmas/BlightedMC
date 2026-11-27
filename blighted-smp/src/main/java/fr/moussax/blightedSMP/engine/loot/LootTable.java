@@ -60,15 +60,18 @@ public final class LootTable {
     }
 
     /**
-     * Rolls and executes all selected loot results.
+     * Rolls and spawns all selected loot on the server thread.
      *
-     * @param context loot context
+     * @return whether at least one selected result spawned successfully
      */
-    public void execute(LootContext context) {
-        List<SelectedLoot> selected = roll(context);
-        for (SelectedLoot loot : selected) {
-            loot.result().execute(context, loot.amount());
+    public boolean execute(LootContext context) {
+        var spawned = false;
+        for (var loot : roll(context)) {
+            if (loot.result().execute(context, loot.amount()).isPresent()) {
+                spawned = true;
+            }
         }
+        return spawned;
     }
 
     /**

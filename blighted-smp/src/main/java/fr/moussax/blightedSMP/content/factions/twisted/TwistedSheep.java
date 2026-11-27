@@ -2,7 +2,6 @@ package fr.moussax.blightedSMP.content.factions.twisted;
 
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -26,7 +25,7 @@ public final class TwistedSheep extends TwistedCreature {
                 .maxDrops(3)
                 .drop(Material.MUTTON, 1, 2, 1.0)
                 .drop(Material.PURPLE_WOOL, 1, 1.0)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .blight(2, 0.015)
         );
     }
 

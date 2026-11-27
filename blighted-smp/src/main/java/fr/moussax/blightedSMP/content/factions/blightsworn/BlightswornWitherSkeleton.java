@@ -13,8 +13,6 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornWitherSkeleton extends BlightswornEliteArchetype {
 
     private static final double LUNGE_RANGE = 12.0;
@@ -25,8 +23,8 @@ public final class BlightswornWitherSkeleton extends BlightswornEliteArchetype {
                 .maxDrops(4)
                 .drop(Material.BONE, 2, 5, 1.0)
                 .drop(Material.COAL, 1, 3, 0.5)
-                .drop(Material.WITHER_SKELETON_SKULL, 0.03, VERY_RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(Material.WITHER_SKELETON_SKULL, 0.03)
+                .blight(5, 0.04)
         );
 
         setDamage(8);

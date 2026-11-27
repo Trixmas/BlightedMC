@@ -1,25 +1,26 @@
 package fr.moussax.blightedSMP.registry;
 
-import fr.moussax.blightedSMP.BlightedSMP;
-import fr.moussax.blightedSMP.engine.entities.listeners.BlightedEntitiesListener;
-import fr.moussax.blightedSMP.engine.entities.listeners.EntityComponentListener;
-import fr.moussax.blightedSMP.engine.entities.listeners.SpawnableEntitiesListener;
-import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
-import fr.moussax.blightedSMP.engine.fishing.FishingListener;
-import fr.moussax.blightedSMP.engine.blocks.BlightedBlockListener;
-import fr.moussax.blightedSMP.engine.items.listeners.ItemAbilityListener;
-import fr.moussax.blightedSMP.engine.items.listeners.ItemRestrictionListener;
-import fr.moussax.blightedSMP.engine.items.listeners.UnsafeAnvilListener;
-import fr.moussax.blightedSMP.engine.items.listeners.VanillaRecipeProtectionListener;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
-import fr.moussax.blightedSMP.engine.player.PlayerListener;
-import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
-import fr.moussax.blightedSMP.engine.quest.BlightedQuestListener;
 import fr.moussax.bedrock.ui.actionbar.Actionbar;
 import fr.moussax.bedrock.ui.menu.system.MenuListener;
 import fr.moussax.bedrock.ui.menu.system.MenuSystem;
 import fr.moussax.bedrock.ui.sign.SignInput;
 import fr.moussax.bedrock.ui.title.Title;
+import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.engine.blocks.BlightedBlockListener;
+import fr.moussax.blightedSMP.engine.entities.listeners.BlightedEntitiesListener;
+import fr.moussax.blightedSMP.engine.entities.listeners.EntityComponentListener;
+import fr.moussax.blightedSMP.engine.entities.listeners.SpawnableEntitiesListener;
+import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
+import fr.moussax.blightedSMP.engine.fishing.FishingListener;
+import fr.moussax.blightedSMP.engine.items.listeners.ItemAbilityListener;
+import fr.moussax.blightedSMP.engine.items.listeners.ItemRestrictionListener;
+import fr.moussax.blightedSMP.engine.items.listeners.UnsafeAnvilListener;
+import fr.moussax.blightedSMP.engine.items.listeners.VanillaRecipeProtectionListener;
+import fr.moussax.blightedSMP.engine.loot.decorators.ItemLootOutline;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.player.PlayerListener;
+import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
+import fr.moussax.blightedSMP.engine.quest.BlightedQuestListener;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.PluginManager;
 
@@ -64,6 +65,7 @@ public final class EventsRegistry {
 
         pluginManager.registerEvents(new MenuListener(menuSystem), instance);
         pluginManager.registerEvents(new BlightedEntitiesListener(), instance);
+        pluginManager.registerEvents(new ItemLootOutline(), instance);
         pluginManager.registerEvents(new EntityComponentListener(), instance);
         pluginManager.registerEvents(spawnableEntitiesListener, instance);
         pluginManager.registerEvents(new BlightedBlockListener(), instance);

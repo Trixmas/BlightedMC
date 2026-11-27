@@ -8,8 +8,6 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornHusk extends BlightswornBruteArchetype {
 
     public BlightswornHusk() {
@@ -25,8 +23,8 @@ public final class BlightswornHusk extends BlightswornBruteArchetype {
         loot(loot -> loot
                 .drop(Material.ROTTEN_FLESH, 2, 5, 1.0)
                 .drop(Material.SAND, 1, 3, 0.3)
-                .drop(Material.IRON_INGOT, 1, 2, 0.1, RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(Material.IRON_INGOT, 1, 2, 0.1)
+                .blight(5, 0.04)
         );
     }
 

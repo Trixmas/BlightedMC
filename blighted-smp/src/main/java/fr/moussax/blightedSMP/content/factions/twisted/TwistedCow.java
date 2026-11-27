@@ -1,6 +1,5 @@
 package fr.moussax.blightedSMP.content.factions.twisted;
 
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -28,7 +27,7 @@ public final class TwistedCow extends TwistedCreature {
                 .maxDrops(3)
                 .drop(Material.BEEF, 1, 3, 1.0)
                 .drop(Material.LEATHER, 0, 2, 1.0)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .blight(2, 0.015)
         );
     }
 

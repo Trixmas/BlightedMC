@@ -3,7 +3,6 @@ package fr.moussax.blightedSMP.engine.fishing;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.bedrock.text.Messenger;
 import org.bukkit.Location;
-import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ExperienceOrb;
@@ -53,9 +52,6 @@ public final class FishingComboTracker {
         methodMap.put(method, newCombo);
 
         refreshExpirationTimer(player);
-        if (newCombo > currentCombo) {
-            handleMilestoneFeedback(player, newCombo);
-        }
     }
 
     public static void resetCombo(Player player, FishingMethod method) {
@@ -105,24 +101,6 @@ public final class FishingComboTracker {
             }
         }.runTaskLater(BlightedSMP.getInstance(), EXPIRATION_DELAY_TICKS);
         EXPIRATION_TASKS.put(playerUniqueId, newTask);
-    }
-
-    private static void handleMilestoneFeedback(Player player, int combo) {
-        String milestoneMessage = switch (combo) {
-            case 5 -> " §8§l+§f§l5 Catch Combo §b+1.25% \uD83D\uDC20 Sea Creature Chance";
-            case 10 -> " §8§l+§e§l10 Catch Combo §b+2.5% \uD83D\uDC20 Sea Creature Chance";
-            case 15 -> " §8§l+§6§l15 Catch Combo §b+3.75% \uD83D\uDC20 Sea Creature Chance";
-            case 20 -> " §8§l+§5§l20 Catch Combo §b+5.0% \uD83D\uDC20 Sea Creature Chance";
-            default -> null;
-        };
-
-        if (milestoneMessage == null) {
-            return;
-        }
-
-        player.sendMessage(milestoneMessage);
-        float pitch = Math.min(2.0f, 0.8f + (combo * 0.06f));
-        player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0f, pitch);
     }
 
     public static void spawnBonusExperience(World world, Location location, int combo) {

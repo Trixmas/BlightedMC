@@ -8,8 +8,6 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionType;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
-
 public final class BlightswornStray extends BlightswornArcherArchetype {
     public BlightswornStray() {
         super("BLIGHTSWORN_STRAY", "Blightsworn Stray", EntityType.STRAY);
@@ -42,7 +40,7 @@ public final class BlightswornStray extends BlightswornArcherArchetype {
                         3,
                         0.4
                 )
-                .blight(5, 0.04, VERY_RARE)
+                .blight(5, 0.04)
         );
     }
 

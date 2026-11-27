@@ -1,23 +1,25 @@
 package fr.moussax.blightedSMP.engine.loot;
 
-/**
- * Outcome executable upon selection from a {@link LootTable}.
- */
+import org.bukkit.entity.Entity;
+
+import java.util.Optional;
+
+/** Outcome executable upon selection from a {@link LootTable}. */
+@FunctionalInterface
 public interface LootResult {
+    /**
+     * Spawns the result on the server thread. Item results use the amount as the stack size.
+     *
+     * @return the spawned entity, or empty if no entity was added to the world
+     */
+    Optional<Entity> execute(LootContext context, int amount);
 
     /**
-     * Executes the loot action in the world for the specified quantity.
+     * Declares a one-unit reward eligible only when the condition passes before selection.
      *
-     * @param context loot context
-     * @param amount  drop quantity
+     * @throws NullPointerException if the condition is null
      */
-    void execute(LootContext context, int amount);
-
-    /**
-     * Returns a formatted display name for this loot result.
-     *
-     * @param amount drop quantity
-     * @return formatted display name
-     */
-    String displayName(int amount);
+    default LootReward when(LootCondition condition) {
+        return LootReward.reward(this).when(condition);
+    }
 }

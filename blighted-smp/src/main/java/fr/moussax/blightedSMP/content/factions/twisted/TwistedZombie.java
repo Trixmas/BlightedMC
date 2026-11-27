@@ -1,7 +1,6 @@
 package fr.moussax.blightedSMP.content.factions.twisted;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.ItemStack;
@@ -22,10 +21,10 @@ public final class TwistedZombie extends TwistedCreature {
         loot(loot -> loot
                 .maxDrops(3)
                 .drop(Material.ROTTEN_FLESH, 1, 2, 1.0)
-                .drop(Material.IRON_INGOT, 0.02, EntityLootRarity.RARE)
+                .drop(Material.IRON_INGOT, 0.02)
                 .drop(Material.CARROT, 0.025)
                 .drop(Material.POTATO, 0.025)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .blight(2, 0.015)
         );
     }
 

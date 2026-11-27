@@ -1,12 +1,12 @@
 package fr.moussax.blightedSMP.content.factions.twisted;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
-import fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.*;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
+import fr.moussax.blightedSMP.engine.loot.results.ItemResult;
 import org.bukkit.Material;
 import org.bukkit.craftbukkit.entity.CraftMob;
 import org.bukkit.entity.EntityType;
@@ -36,8 +36,8 @@ public final class TwistedSkeleton extends TwistedCreature {
                 .maxDrops(3)
                 .drop(Material.BONE, 1, 2, 1.0)
                 .drop(Material.ARROW, 1, 2, 1.0)
-                .damagedItem(Material.BOW, 0.1, 0.6, 0.085, EntityLootRarity.RARE)
-                .blight(2, 0.015, EntityLootRarity.VERY_RARE)
+                .drop(ItemResult.of(Material.BOW).remainingDurability(0.1, 0.6), 0.085)
+                .blight(2, 0.015)
         );
     }
 

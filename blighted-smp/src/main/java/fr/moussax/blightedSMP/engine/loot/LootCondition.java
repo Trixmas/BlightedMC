@@ -3,6 +3,8 @@ package fr.moussax.blightedSMP.engine.loot;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
 
+import java.util.Set;
+
 /**
  * Condition determining whether a loot entry is eligible for selection.
  */
@@ -27,13 +29,14 @@ public interface LootCondition {
     }
 
     /**
-     * Returns a condition matching a specific biome.
+     * Matches when the loot origin is in any of the allowed biomes. An empty list never matches.
      *
-     * @param biome required biome
-     * @return biome condition
+     * @throws IllegalArgumentException if a biome is repeated
+     * @throws NullPointerException if an allowed biome is null
      */
-    static LootCondition biome(Biome biome) {
-        return context -> context.biome() == biome;
+    static LootCondition biome(Biome... allowed) {
+        var allowedBiomes = Set.of(allowed);
+        return context -> allowedBiomes.contains(context.biome());
     }
 
     /**
@@ -47,17 +50,17 @@ public interface LootCondition {
     }
 
     /**
-     * Returns a condition matching players at or below a maximum Y-coordinate.
+     * Matches when the player triggering the roll is at or below the given height. Rolls without a player never match.
      *
-     * @param maximumY maximum allowed Y-coordinate (inclusive)
-     * @return Y-coordinate condition
+     * @param maximumY inclusive player Y-coordinate
      */
-    static LootCondition atMostY(int maximumY) {
+    static LootCondition playerAtOrBelowY(int maximumY) {
         return context -> {
-            if (context.blightedPlayer() == null || context.blightedPlayer().getPlayer() == null) {
-                return false;
-            }
-            return context.blightedPlayer().getPlayer().getLocation().getY() <= maximumY;
+            var blightedPlayer = context.blightedPlayer();
+            if (blightedPlayer == null) return false;
+
+            var player = blightedPlayer.getPlayer();
+            return player != null && player.getLocation().getY() <= maximumY;
         };
     }
 }

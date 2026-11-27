@@ -8,8 +8,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.EntityType;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.*;
-
 public class EndFishing implements RegistryModule<FishingRegistryHandler> {
 
     @Override
@@ -20,11 +18,11 @@ public class EndFishing implements RegistryModule<FishingRegistryHandler> {
     public FishingLootTable provide() {
         return FishingLootTable.builder()
                 .entityRollChance(0.20)
-                .entity(EntityType.ENDERMITE, 3.0, GOOD_CATCH, "§b§lYUCK! §7You caught an §5Endermite§7!")
-                .entity(EntityType.SHULKER, 0.8, OUTSTANDING_CATCH, "§d§lRARE CATCH! §7You caught a §5Shulker§7!")
-                .item(Material.END_STONE, 3, 50.0, COMMON)
-                .item(Material.CHORUS_FRUIT, 2, 40.0, GOOD_CATCH)
-                .item(Material.ENDER_PEARL, 1, 10.0, GREAT_CATCH)
+                .entity(EntityType.ENDERMITE, 3.0)
+                .entity(EntityType.SHULKER, 0.8)
+                .item(Material.END_STONE, 3, 50.0)
+                .item(Material.CHORUS_FRUIT, 2, 40.0)
+                .item(Material.ENDER_PEARL, 1, 10.0)
                 .build();
     }
 }

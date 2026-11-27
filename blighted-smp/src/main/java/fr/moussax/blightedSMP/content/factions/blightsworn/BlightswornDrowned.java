@@ -1,6 +1,8 @@
 package fr.moussax.blightedSMP.content.factions.blightsworn;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.blightedSMP.engine.items.ItemRarity;
+import fr.moussax.blightedSMP.engine.loot.results.ItemResult;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -20,7 +22,7 @@ import org.bukkit.util.Vector;
 
 import java.util.Objects;
 
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
+import static fr.moussax.blightedSMP.engine.loot.LootReward.reward;
 
 public final class BlightswornDrowned extends BlightswornCreature {
     private static final int MAX_HEALTH = 28;
@@ -37,9 +39,13 @@ public final class BlightswornDrowned extends BlightswornCreature {
         loot(loot -> loot
                 .drop(Material.ROTTEN_FLESH, 2, 5, 1.0)
                 .drop(Material.COPPER_INGOT, 1, 3, 0.4)
-                .drop(Material.NAUTILUS_SHELL, 0.08, RARE)
-                .damagedItem(Material.TRIDENT, 0.05, 0.80, 0.02, VERY_RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(Material.NAUTILUS_SHELL, 0.08)
+                .drop(
+                        reward(ItemResult.of(Material.TRIDENT).remainingDurability(0.05, 0.80))
+                                .outline(ItemRarity.UNIQUE),
+                        0.02
+                )
+                .blight(5, 0.04)
         );
 
         equipment(eq -> eq.mainHand(new ItemBuilder(Material.TRIDENT).unbreakable().toItemStack()));

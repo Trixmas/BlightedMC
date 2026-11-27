@@ -1,6 +1,7 @@
 package fr.moussax.blightedSMP.content.factions.blightsworn;
 
 import org.bukkit.Location;
+import fr.moussax.blightedSMP.engine.loot.results.ItemResult;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
@@ -10,8 +11,6 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
-
-import static fr.moussax.blightedSMP.engine.loot.decorators.EntityLootRarity.*;
 
 public final class BlightswornParched extends BlightswornArcherArchetype {
 
@@ -29,8 +28,8 @@ public final class BlightswornParched extends BlightswornArcherArchetype {
         loot(loot -> loot
                 .drop(Material.BONE, 2, 5, 1.0)
                 .drop(Material.ARROW, 2, 5, 1.0)
-                .damagedItem(Material.BOW, 0.10, 0.75, 0.15, RARE)
-                .blight(5, 0.04, VERY_RARE)
+                .drop(ItemResult.of(Material.BOW).remainingDurability(0.10, 0.75), 0.15)
+                .blight(5, 0.04)
         );
     }
 
