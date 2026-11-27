@@ -19,7 +19,6 @@ import java.util.Locale;
  */
 public final class ItemLootOutline implements Listener {
     private static final String TEAM_PREFIX = "blighted_rarity_";
-    private static final String LEGACY_TEAM_PREFIX = "blighted_drop_";
 
     static void apply(Item item, ItemRarity rarity) {
         var color = switch (rarity) {
@@ -95,8 +94,6 @@ public final class ItemLootOutline implements Listener {
     }
 
     private static boolean isLootTeam(@Nullable Team team) {
-        if (team == null) return false;
-        var name = team.getName();
-        return name.startsWith(TEAM_PREFIX) || name.startsWith(LEGACY_TEAM_PREFIX);
+        return team != null && team.getName().startsWith(TEAM_PREFIX);
     }
 }
