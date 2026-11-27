@@ -1,10 +1,11 @@
 package fr.moussax.blightedSMP.engine.entities.rituals;
 
+import fr.moussax.bedrock.display.DisplayPose;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.content.sound.BlightedSounds;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
+import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentPlacement;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import lombok.Getter;
@@ -14,16 +15,15 @@ import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.*;
-import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.util.Transformation;
-import org.joml.AxisAngle4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Base class for ancient creatures summoned through an {@link AncientRitual}.
@@ -149,42 +149,50 @@ public abstract class AncientCreature extends BlightedEntity {
     }
 
     /**
-     * Spawns the creature and creates its attached hologram.
+     * Spawns the creature and creates its attached hologram when the creature enters the world.
      *
      * @param location location at which the creature is spawned
      * @return spawned creature entity
      */
     @Override
     public LivingEntity spawn(Location location) {
-        LivingEntity spawned = super.spawn(location);
-        createHologram(spawned.getLocation());
+        var spawned = super.spawn(location);
+        spawnHologram(spawned);
         return spawned;
     }
 
     /**
-     * Restores the creature's hologram after the entity is rehydrated.
-     *
-     * <p>The hologram is located among nearby entities using the persistent
-     * owner and hologram markers and reattached as a passenger when found.</p>
-     *
-     * @param existing existing creature entity being rehydrated
+     * Restores the creature's hologram, reusing the tracked display or recovering one nearby when possible.
      */
     @Override
     protected void onRehydrate(LivingEntity existing) {
-        String ownerUuid = existing.getUniqueId().toString();
+        if (!isAlive()) return;
 
-        for (Entity nearby : existing.getNearbyEntities(HOLOGRAM_RESCAN_RADIUS, HOLOGRAM_RESCAN_RADIUS, HOLOGRAM_RESCAN_RADIUS)) {
-            if (!(nearby instanceof TextDisplay display)) continue;
-
-            PersistentDataContainer persistentDataContainer = display.getPersistentDataContainer();
-            String attachedOwner = persistentDataContainer.get(EntityAttachmentManager.ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
-            if (!ownerUuid.equals(attachedOwner)) continue;
-
-            if (persistentDataContainer.has(getHologramKey(), PersistentDataType.BYTE)) {
-                this.hologram = display;
-                break;
-            }
+        var display = findHologram(existing);
+        if (display == null) {
+            spawnHologram(existing);
+            return;
         }
+        attachHologram(display);
+        updateHologramText();
+    }
+
+    private @Nullable TextDisplay findHologram(LivingEntity existing) {
+        var ownerId = existing.getUniqueId();
+        if (hologram != null && isOwnedHologram(hologram, ownerId)) return hologram;
+
+        var nearbyEntities = existing.getNearbyEntities(HOLOGRAM_RESCAN_RADIUS, HOLOGRAM_RESCAN_RADIUS, HOLOGRAM_RESCAN_RADIUS);
+        for (var nearby : nearbyEntities) {
+            if (nearby instanceof TextDisplay display && isOwnedHologram(display, ownerId)) return display;
+        }
+        return null;
+    }
+
+    private boolean isOwnedHologram(TextDisplay display, UUID ownerId) {
+        if (!display.isValid()) return false;
+        var metadata = display.getPersistentDataContainer();
+        return metadata.has(getHologramKey(), PersistentDataType.BYTE)
+                && EntityAttachmentManager.savedOwnerId(display).filter(ownerId::equals).isPresent();
     }
 
     /**
@@ -196,33 +204,24 @@ public abstract class AncientCreature extends BlightedEntity {
         addCoreAbility(20L, 20L, this::handleTimeTick);
     }
 
-    private void createHologram(Location spawnLocation) {
-        if (spawnLocation.getWorld() == null || entity == null) return;
+    private void spawnHologram(LivingEntity creature) {
+        var verticalSeatOffset = (float) (creature.getHeight() * 0.10f + 0.10f);
+        var pose = DisplayPose.of(new Vector3f(0f, verticalSeatOffset, 0f), new Quaternionf(), 1f);
+        attachments().spawnDisplay(TextDisplay.class, AttachmentPlacement.at(0, 0, 0), spawned -> {
+            spawned.setBillboard(Display.Billboard.CENTER);
+            spawned.setDefaultBackground(false);
+            spawned.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
+            spawned.setShadowed(true);
+            spawned.setPersistent(false);
+            spawned.setText(buildHologramContent());
+            spawned.getPersistentDataContainer().set(getHologramKey(), PersistentDataType.BYTE, (byte) 1);
+            pose.applyTo(spawned, 0);
+        }).ifPresent(this::attachHologram);
+    }
 
-        TextDisplay display = (TextDisplay) spawnLocation.getWorld().spawnEntity(spawnLocation, EntityType.TEXT_DISPLAY);
-
-        display.setBillboard(Display.Billboard.CENTER);
-        display.setDefaultBackground(false);
-        display.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
-        display.setShadowed(true);
-        display.setPersistent(false);
-
-        float verticalSeatOffset = (float) (entity.getHeight() * 0.10f + 0.10f);
-        Transformation transformation = new Transformation(
-                new Vector3f(0f, verticalSeatOffset, 0f),
-                new AxisAngle4f(),
-                new Vector3f(1f, 1f, 1f),
-                new AxisAngle4f()
-        );
-        display.setTransformation(transformation);
-
-        display.getPersistentDataContainer().set(getHologramKey(), PersistentDataType.BYTE, (byte) 1);
-
-        this.hologram = display;
-        this.hologram.setText(buildHologramContent());
-
-        addAttachment(this.hologram, AttachmentRole.VISUAL);
-        entity.addPassenger(this.hologram);
+    private void attachHologram(TextDisplay display) {
+        attachments().mountDisplay(display);
+        hologram = display;
     }
 
     private String buildHologramContent() {

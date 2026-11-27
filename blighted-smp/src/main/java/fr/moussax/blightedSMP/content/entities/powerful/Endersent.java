@@ -2,7 +2,6 @@ package fr.moussax.blightedSMP.content.entities.powerful;
 
 import fr.moussax.blightedSMP.content.utils.ai.EndermanAI;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import fr.moussax.blightedSMP.engine.entities.spawnable.SpawnableEntity;
 import org.bukkit.Location;
@@ -103,7 +102,7 @@ public class Endersent extends SpawnableEntity {
 
         escapeTicks += 20;
 
-        if (!hasSubordinateAttachments() || escapeTicks >= 300) {
+        if (!attachments().hasSubordinates() || escapeTicks >= 300) {
             endDeadlyEscape();
         }
     }
@@ -144,10 +143,12 @@ public class Endersent extends SpawnableEntity {
         for (int i = 0; i < count; i++) {
             BlightedEntity watchling = EntitiesRegistry.create("WATCHLING");
             if (watchling == null) continue;
-            LivingEntity wEntity = watchling.spawn(
+            var subordinate = watchling.spawn(
                     location.clone().add((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)
             );
-            addAttachment(wEntity, AttachmentRole.SUBORDINATE);
+            if (subordinate.isValid()) {
+                attachments().addSubordinate(subordinate);
+            }
         }
     }
 
@@ -155,7 +156,7 @@ public class Endersent extends SpawnableEntity {
         if (!isEscaping || !isAlive()) return;
         isEscaping = false;
 
-        killAttachments(AttachmentRole.SUBORDINATE);
+        attachments().removeSubordinates();
 
         Player target = getNearestPlayer(60);
         Location targetLocation = (target != null) ? target.getLocation() : entity.getLocation().subtract(0, 50, 0);

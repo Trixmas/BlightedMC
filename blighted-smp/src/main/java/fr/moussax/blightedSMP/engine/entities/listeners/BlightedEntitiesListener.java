@@ -3,8 +3,7 @@ package fr.moussax.blightedSMP.engine.entities.listeners;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
-import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachment;
+import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
 import fr.moussax.blightedSMP.engine.entities.defense.EntityImmunity;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.Bukkit;
@@ -19,8 +18,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
-import org.bukkit.persistence.PersistentDataContainer;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Vector;
 
 import java.util.Set;
@@ -28,8 +25,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static fr.moussax.blightedSMP.engine.entities.BlightedEntity.FAST_PASS_TAG;
-import static fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager.ATTACHMENT_OWNER_KEY;
-import static fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager.ATTACHMENT_ROLE_KEY;
 
 /**
  * Event listener handling damage, potion effects, health updates, death, and chunk loading
@@ -56,17 +51,17 @@ public final class BlightedEntitiesListener implements Listener {
         if (!processingDamageIds.add(entityId)) return;
 
         try {
-            BlightedEntity owner = EntityManager.getAttachmentOwner(entityId);
-            if (owner != null) {
+            var binding = EntityAttachmentManager.findBinding(target).orElse(null);
+            if (binding != null) {
+                var owner = binding.owner();
                 LivingEntity ownerEntity = owner.getEntity();
                 if (ownerEntity == null || ownerEntity.isDead()) {
                     target.remove();
-                    EntityManager.removeAttachmentOwner(entityId);
+                    EntityAttachmentManager.forgetAttachment(target);
                     return;
                 }
 
-                AttachmentRole role = getAttachmentRole(owner, target);
-                if (role == AttachmentRole.HITBOX) {
+                if (binding.isHitbox()) {
                     handleAttachmentDamage(owner, target, event);
                     return;
                 }
@@ -85,30 +80,6 @@ public final class BlightedEntitiesListener implements Listener {
         }
     }
 
-    private AttachmentRole getAttachmentRole(BlightedEntity owner, Entity attachmentEntity) {
-        if (attachmentEntity == null) {
-            return AttachmentRole.SUBORDINATE;
-        }
-
-        if (owner != null) {
-            for (EntityAttachment attachment : owner.getAttachments()) {
-                if (attachmentEntity.equals(attachment.entity())) {
-                    return attachment.role();
-                }
-            }
-        }
-
-        PersistentDataContainer persistentDataContainer = attachmentEntity.getPersistentDataContainer();
-        String roleString = persistentDataContainer.get(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING);
-        if (roleString != null) {
-            try {
-                return AttachmentRole.valueOf(roleString);
-            } catch (IllegalArgumentException _) {
-            }
-        }
-        return AttachmentRole.SUBORDINATE;
-    }
-
     private void handleDamageDealt(EntityDamageByEntityEvent event) {
         Entity rawDamager = event.getDamager();
         Entity source = (rawDamager instanceof Projectile projectile && projectile.getShooter() instanceof Entity shooter)
@@ -125,7 +96,7 @@ public final class BlightedEntitiesListener implements Listener {
         LivingEntity ownerEntity = owner.getEntity();
         if (ownerEntity == null || ownerEntity.isDead()) {
             attachmentEntity.remove();
-            EntityManager.removeAttachmentOwner(attachmentEntity.getUniqueId());
+            EntityAttachmentManager.forgetAttachment(attachmentEntity);
             return;
         }
 
@@ -187,16 +158,7 @@ public final class BlightedEntitiesListener implements Listener {
             ownerEntity.playHurtAnimation(0.0f);
         }
 
-        for (EntityAttachment attachment : owner.getAttachments()) {
-            if (attachment.role() == AttachmentRole.SUBORDINATE) {
-                continue;
-            }
-            Entity sibling = attachment.entity();
-            if (sibling instanceof LivingEntity livingSibling && !sibling.equals(hitEntity)) {
-                livingSibling.playHurtAnimation(0.0f);
-                livingSibling.setVelocity(new Vector(0, 0, 0));
-            }
-        }
+        owner.attachments().playPartHurtAnimations(hitEntity);
     }
 
     @EventHandler
@@ -204,10 +166,10 @@ public final class BlightedEntitiesListener implements Listener {
         Entity target = event.getEntity();
         if (!target.getScoreboardTags().contains(FAST_PASS_TAG)) return;
 
-        BlightedEntity owner = EntityManager.getAttachmentOwner(target.getUniqueId());
-        if (owner == null) return;
+        var binding = EntityAttachmentManager.findBinding(target).orElse(null);
+        if (binding == null) return;
 
-        LivingEntity ownerEntity = owner.getEntity();
+        var ownerEntity = binding.owner().getEntity();
         if (ownerEntity == null || ownerEntity.isDead()) return;
 
         event.setCancelled(true);
@@ -256,13 +218,8 @@ public final class BlightedEntitiesListener implements Listener {
         if (!dead.getScoreboardTags().contains(FAST_PASS_TAG)) return;
         UUID uuid = dead.getUniqueId();
 
-        BlightedEntity attachmentOwner = EntityManager.getAttachmentOwner(uuid);
-        if (attachmentOwner != null) {
-            EntityManager.removeAttachmentOwner(uuid);
-        }
-
-        boolean isAttachment = attachmentOwner != null
-                || dead.getPersistentDataContainer().has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
+        var isAttachment = EntityAttachmentManager.forgetAttachment(dead)
+                || EntityAttachmentManager.hasSavedOwner(dead);
 
         if (isAttachment) {
             event.getDrops().clear();

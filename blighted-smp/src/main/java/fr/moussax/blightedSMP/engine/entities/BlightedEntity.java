@@ -1,9 +1,8 @@
 package fr.moussax.blightedSMP.engine.entities;
 
 import fr.moussax.blightedSMP.BlightedSMP;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
-import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachment;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
+import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachments;
 import fr.moussax.bedrock.ui.bossbar.Bossbar;
 import fr.moussax.bedrock.ui.bossbar.BossbarSection;
 import fr.moussax.blightedSMP.engine.entities.components.EntityComponent;
@@ -48,6 +47,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
@@ -65,8 +65,7 @@ public abstract class BlightedEntity {
     public static final NamespacedKey ENTITY_ID_KEY = new NamespacedKey(BlightedSMP.getInstance(), "blighted_entity_id");
     public static final String FAST_PASS_TAG = "blighted_opt";
 
-    @Getter
-    protected EntityAttachmentManager attachmentManager = new EntityAttachmentManager(this);
+    private final EntityAttachmentManager attachmentManager = new EntityAttachmentManager(this);
     @Getter
     protected EntityEquipmentHolder equipmentHolder = new EntityEquipmentHolder();
     @Getter
@@ -123,6 +122,8 @@ public abstract class BlightedEntity {
 
     @Getter
     private boolean runtimeInitialized = false;
+    private long lastDamageTick = -1;
+    private @Nullable UUID lastDamagerId;
 
     public static final int DEFAULT_MAX_HEALTH = 20;
     public static final int DEFAULT_DAMAGE = 2;
@@ -172,6 +173,7 @@ public abstract class BlightedEntity {
         EntityManager.registerEntity(entity, this);
         componentManager.init(entity);
         initRuntime();
+        attachmentManager.resumeSynchronization();
 
         return entity;
     }
@@ -203,6 +205,7 @@ public abstract class BlightedEntity {
         } else {
             phaseManager.scheduleAllTasks();
         }
+        attachmentManager.resumeSynchronization();
     }
 
     /**
@@ -223,7 +226,7 @@ public abstract class BlightedEntity {
         componentManager.onDeath(this, currentLocation);
 
         removeBossBar();
-        killAllAttachments();
+        attachmentManager.removeAll();
         componentManager.destroy(entity);
         phaseManager.cancelAllTasks();
         EntityManager.unregisterEntity(entity);
@@ -1071,132 +1074,32 @@ public abstract class BlightedEntity {
     }
 
     /**
-     * Attaches a non-interactive {@link ItemDisplay} entity with local 3D translation offset.
+     * Returns this entity's attachment operations for use on the server thread.
+     * Spawn or rehydrate the owner before adding attachments.
+     */
+    public EntityAttachments attachments() {
+        return attachmentManager;
+    }
+
+    void restoreSavedAttachment(Entity attachment) {
+        attachmentManager.restoreSavedAttachment(attachment);
+    }
+
+    /**
+     * Checks for consecutive damage from the same attacker during the current server tick.
      *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created ItemDisplay attachment
+     * @return whether the previous damage came from this attacker in the same tick
      */
-    public ItemDisplay attachItemDisplay(Vector offset, Consumer<ItemDisplay> configurator) {
-        return attachmentManager.attachItemDisplay(offset, configurator);
-    }
+    public boolean shouldBlockSameTickDamage(@Nullable Entity damager) {
+        if (damager == null) return false;
 
-    /**
-     * Attaches a non-interactive {@link BlockDisplay} entity with local 3D translation offset.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created BlockDisplay attachment
-     */
-    public BlockDisplay attachBlockDisplay(Vector offset, Consumer<BlockDisplay> configurator) {
-        return attachmentManager.attachBlockDisplay(offset, configurator);
-    }
+        var currentTick = entity != null ? entity.getWorld().getGameTime() : System.currentTimeMillis();
+        var damagerId = damager.getUniqueId();
+        if (currentTick == lastDamageTick && damagerId.equals(lastDamagerId)) return true;
 
-    /**
-     * Attaches a multipart hittable {@link Interaction} hitbox entity.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param width        hitbox width
-     * @param height       hitbox height
-     * @param configurator optional configuration consumer
-     * @return the created Interaction attachment
-     */
-    public Interaction attachHitbox(Vector offset, float width, float height, Consumer<Interaction> configurator) {
-        return attachmentManager.attachHitbox(offset, width, height, configurator);
-    }
-
-    /**
-     * Attaches an entity using {@link AttachmentRole#SUBORDINATE}.
-     *
-     * @param attachmentEntity entity to attach
-     */
-    public void addAttachment(Entity attachmentEntity) {
-        attachmentManager.addAttachment(attachmentEntity);
-    }
-
-    /**
-     * Attaches an entity with the given role.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role) {
-        attachmentManager.addAttachment(attachmentEntity, role);
-    }
-
-    /**
-     * Attaches an entity with the given role and local offset.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role, Vector offset) {
-        attachmentManager.addAttachment(attachmentEntity, role, offset);
-    }
-
-    /**
-     * Attaches an entity with full offset and rotation synchronization configuration.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     * @param syncYaw          whether horizontal rotation follows base yaw
-     * @param syncPitch        whether vertical rotation follows base pitch
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role, Vector offset, boolean syncYaw, boolean syncPitch) {
-        attachmentManager.addAttachment(attachmentEntity, role, offset, syncYaw, syncPitch);
-    }
-
-    /**
-     * Synchronizes all registered attachments to their relative world position based on base location and facing yaw.
-     */
-    public void syncAttachments() {
-        attachmentManager.syncAttachments();
-    }
-
-    /**
-     * Removes and destroys all attached entities.
-     */
-    public void killAllAttachments() {
-        attachmentManager.killAllAttachments();
-    }
-
-    /**
-     * Removes and destroys attached entities matching the specified role.
-     *
-     * @param role attachment role to remove
-     */
-    public void killAttachments(AttachmentRole role) {
-        attachmentManager.killAttachments(role);
-    }
-
-    /**
-     * Checks whether a living body attachment is currently present.
-     *
-     * @return {@code true} if a living body attachment exists
-     */
-    public boolean hasLivingBodyAttachment() {
-        return attachmentManager.hasLivingBodyAttachment();
-    }
-
-    /**
-     * Checks whether an active subordinate companion attachment is currently present.
-     *
-     * @return {@code true} if a non-dead subordinate attachment exists
-     */
-    public boolean hasSubordinateAttachments() {
-        return attachmentManager.hasSubordinateAttachments();
-    }
-
-    /**
-     * Prevents multi-hit exploits (e.g. Sweeping Edge or AoE hitting multiple hitboxes in the same tick).
-     *
-     * @param damager attacker entity or projectile shooter
-     * @return {@code true} if damage was already processed this tick by the same attacker
-     */
-    public boolean shouldBlockSameTickDamage(Entity damager) {
-        return attachmentManager.shouldBlockSameTickDamage(damager);
+        lastDamageTick = currentTick;
+        lastDamagerId = damagerId;
+        return false;
     }
 
     /**
@@ -1208,15 +1111,6 @@ public abstract class BlightedEntity {
      */
     public void addComponent(EntityComponent component) {
         componentManager.addComponent(component, entity);
-    }
-
-    /**
-     * Returns an unmodifiable view of active entity attachments.
-     *
-     * @return active entity attachments
-     */
-    public Set<EntityAttachment> getAttachments() {
-        return attachmentManager.getAttachments();
     }
 
     /**
@@ -1405,7 +1299,6 @@ public abstract class BlightedEntity {
         }
         onDefineBehavior();
 
-        addCoreAbility(1L, 1L, this::syncAttachments);
         addCoreAbility(5L, 5L, () -> componentManager.tick(this));
 
         runtimeInitialized = true;

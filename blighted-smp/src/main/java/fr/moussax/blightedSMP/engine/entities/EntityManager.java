@@ -1,8 +1,7 @@
 package fr.moussax.blightedSMP.engine.entities;
 
 import fr.moussax.blightedSMP.BlightedSMP;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
-import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachment;
+import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -10,7 +9,6 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
@@ -21,23 +19,20 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static fr.moussax.blightedSMP.engine.entities.BlightedEntity.ENTITY_ID_KEY;
 import static fr.moussax.blightedSMP.engine.entities.BlightedEntity.FAST_PASS_TAG;
-import static fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager.*;
 
 /**
- * Central runtime entity manager tracking active {@link BlightedEntity} instances,
- * attachments, chunk rehydration, and orphan sweeping.
+ * Tracks active {@link BlightedEntity} instances and rebinds their saved attachments as chunks load.
  */
 public final class EntityManager {
 
     private static final Map<UUID, BlightedEntity> BLIGHTED_ENTITIES = new ConcurrentHashMap<>();
-    private static final Map<UUID, BlightedEntity> ATTACHMENT_OWNERS = new ConcurrentHashMap<>();
     private static final long ORPHAN_SWEEP_PERIOD_TICKS = 100L; // 5s
 
     private EntityManager() {
     }
 
     /**
-     * Initializes a background orphan entity cleanup task.
+     * Schedules orphan cleanup on the server thread.
      */
     public static void initialize() {
         Bukkit.getScheduler().runTaskTimer(
@@ -85,28 +80,7 @@ public final class EntityManager {
     }
 
     /**
-     * Registers attachment entity to its owning blighted entity wrapper.
-     *
-     * @param attachment attachment entity
-     * @param owner      owning blighted entity wrapper
-     */
-    public static void registerAttachment(Entity attachment, BlightedEntity owner) {
-        if (attachment == null || owner == null) return;
-        ATTACHMENT_OWNERS.put(attachment.getUniqueId(), owner);
-    }
-
-    /**
-     * Unregisters attachment entity from tracking.
-     *
-     * @param attachment attachment entity to unregister
-     */
-    public static void unregisterAttachment(Entity attachment) {
-        if (attachment == null) return;
-        ATTACHMENT_OWNERS.remove(attachment.getUniqueId());
-    }
-
-    /**
-     * Retrieves blighted entity wrapper associated with entity or attachment entity.
+     * Finds the entity's own wrapper first, then its attachment owner.
      *
      * @param entity target entity
      * @return blighted entity wrapper, or {@code null} if untracked
@@ -116,19 +90,9 @@ public final class EntityManager {
         if (entity == null) return null;
         UUID id = entity.getUniqueId();
         BlightedEntity blighted = BLIGHTED_ENTITIES.get(id);
-        return blighted != null ? blighted : ATTACHMENT_OWNERS.get(id);
-    }
+        if (blighted != null) return blighted;
 
-    /**
-     * Retrieves owning blighted entity wrapper for attachment entity UUID.
-     *
-     * @param entityId attachment entity unique identifier
-     * @return owning blighted entity wrapper, or {@code null} if untracked
-     */
-    @Nullable
-    public static BlightedEntity getAttachmentOwner(UUID entityId) {
-        if (entityId == null) return null;
-        return ATTACHMENT_OWNERS.get(entityId);
+        return EntityAttachmentManager.findBinding(entity).map(EntityAttachmentManager.Binding::owner).orElse(null);
     }
 
     /**
@@ -150,16 +114,6 @@ public final class EntityManager {
      */
     public static Collection<BlightedEntity> getActiveEntities() {
         return List.copyOf(BLIGHTED_ENTITIES.values());
-    }
-
-    /**
-     * Removes attachment owner tracking entry by entity UUID.
-     *
-     * @param entityId target attachment entity unique identifier
-     */
-    public static void removeAttachmentOwner(UUID entityId) {
-        if (entityId == null) return;
-        ATTACHMENT_OWNERS.remove(entityId);
     }
 
     /**
@@ -210,49 +164,13 @@ public final class EntityManager {
         for (Entity entity : entities) {
             if (!entity.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
 
-            PersistentDataContainer persistentDataContainer = entity.getPersistentDataContainer();
-            if (!persistentDataContainer.has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING)) continue;
+            if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
             hasAttachments = true;
 
-            String ownerUuidString = persistentDataContainer.get(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
-            String roleString = persistentDataContainer.get(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING);
-            if (ownerUuidString == null || roleString == null) continue;
-
-            UUID ownerUuid;
-            try {
-                ownerUuid = UUID.fromString(ownerUuidString);
-            } catch (IllegalArgumentException _) {
-                continue;
-            }
-
-            BlightedEntity owner = BLIGHTED_ENTITIES.get(ownerUuid);
-            if (owner == null) continue;
-
-            AttachmentRole role;
-            try {
-                role = AttachmentRole.valueOf(roleString);
-            } catch (IllegalArgumentException _) {
-                role = AttachmentRole.SUBORDINATE;
-            }
-
-            Double offsetX = persistentDataContainer.get(ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE);
-            Double offsetY = persistentDataContainer.get(ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE);
-            Double offsetZ = persistentDataContainer.get(ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE);
-            Vector offset = new Vector(
-                    offsetX != null ? offsetX : 0.0,
-                    offsetY != null ? offsetY : 0.0,
-                    offsetZ != null ? offsetZ : 0.0
-            );
-
-            Byte yawByte = persistentDataContainer.get(ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE);
-            Byte pitchByte = persistentDataContainer.get(ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE);
-            boolean syncYaw = yawByte == null || yawByte == 1;
-            boolean syncPitch = pitchByte != null && pitchByte == 1;
-
-            owner.getAttachmentManager().registerRehydratedAttachment(
-                    new EntityAttachment(entity, role, offset, syncYaw, syncPitch));
-            registerAttachment(entity, owner);
+            EntityAttachmentManager.savedOwnerId(entity)
+                    .map(BLIGHTED_ENTITIES::get)
+                    .ifPresent(owner -> owner.restoreSavedAttachment(entity));
         }
 
         if (!hasAttachments) return;
@@ -262,20 +180,14 @@ public final class EntityManager {
             if (!chunk.isLoaded()) return;
             for (Entity entity : chunk.getEntities()) {
                 if (!entity.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
-                PersistentDataContainer persistentDataContainer = entity.getPersistentDataContainer();
-                if (!persistentDataContainer.has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING)) continue;
+                if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
-                String ownerUuidString = persistentDataContainer.get(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
-                if (ownerUuidString == null) continue;
-
-                try {
-                    UUID ownerUuid = UUID.fromString(ownerUuidString);
-                    BlightedEntity owner = BLIGHTED_ENTITIES.get(ownerUuid);
-                    if (owner == null || owner.getEntity() == null || !owner.getEntity().isValid()) {
-                        entity.remove();
-                        ATTACHMENT_OWNERS.remove(entity.getUniqueId());
-                    }
-                } catch (IllegalArgumentException _) {
+                var hasLiveOwner = EntityAttachmentManager.savedOwnerId(entity)
+                        .map(BLIGHTED_ENTITIES::get)
+                        .filter(BlightedEntity::isAlive)
+                        .isPresent();
+                if (!hasLiveOwner) {
+                    EntityAttachmentManager.forgetAttachment(entity);
                     entity.remove();
                 }
             }
