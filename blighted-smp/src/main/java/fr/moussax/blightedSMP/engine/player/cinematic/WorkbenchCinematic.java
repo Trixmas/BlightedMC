@@ -1,5 +1,7 @@
 package fr.moussax.blightedSMP.engine.player.cinematic;
 
+import fr.moussax.bedrock.display.DisplayGroup;
+import fr.moussax.bedrock.display.DisplayPose;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import org.bukkit.*;
@@ -7,7 +9,10 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.MultipleFacing;
-import org.bukkit.entity.*;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -15,9 +20,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
-import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
-import org.joml.AxisAngle4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.NonNull;
@@ -25,6 +28,7 @@ import org.jspecify.annotations.NonNull;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 
 /**
  * Executes the one-time parasitic transmutation ritual that rewrites an ordinary Crafting Table
@@ -83,6 +87,8 @@ public final class WorkbenchCinematic {
     private final CinematicBlockChanges blockChanges = new CinematicBlockChanges();
     private int shownVeins;
 
+    private List<Player> ritualViewers;
+    private DisplayGroup ritualDisplays;
     private ItemDisplay orbDisplay;
     private ItemDisplay inkDisplay;
     private ItemDisplay patternDisplay;
@@ -123,7 +129,7 @@ public final class WorkbenchCinematic {
         var tableLocation = table.getLocation();
         if (ACTIVE_RITUALS.containsKey(tableLocation)) return true;
 
-        ritual.start();
+        if (!ritual.start()) return false;
         ACTIVE_RITUALS.put(tableLocation, ritual);
         return true;
     }
@@ -135,7 +141,10 @@ public final class WorkbenchCinematic {
         ACTIVE_RITUALS.clear();
     }
 
-    private void start() {
+    private boolean start() {
+        ritualViewers = List.copyOf(getNearbyViewers());
+        if (ritualViewers.isEmpty()) return false;
+        ritualDisplays = DisplayGroup.forViewers(ritualViewers);
         planCorruption(tableCenter);
 
         runningTask = new BukkitRunnable() {
@@ -143,6 +152,15 @@ public final class WorkbenchCinematic {
 
             @Override
             public void run() {
+                try {
+                    advance();
+                } catch (RuntimeException | Error failure) {
+                    stop();
+                    throw failure;
+                }
+            }
+
+            private void advance() {
                 var isPlayerUnavailable = !player.isOnline() || player.isDead() || player.getWorld() != world;
                 if (isPlayerUnavailable || player.getLocation().distanceSquared(tableCenter) > MAX_PLAYER_DISTANCE_SQUARED) {
                     stop();
@@ -177,17 +195,15 @@ public final class WorkbenchCinematic {
                     }
                     updateSilentEmergence(tick);
                 } else {
-                    try {
-                        completeRitual();
-                    } finally {
-                        stop();
-                    }
+                    completeRitual();
+                    stop();
                     return;
                 }
                 tick++;
             }
         };
         runningTask.runTaskTimer(plugin, 1L, 1L);
+        return true;
     }
 
     /**
@@ -200,7 +216,7 @@ public final class WorkbenchCinematic {
 
         if (tick == 0) {
             orbLaunchOrigin = player.getLocation().add(0, 1.15, 0);
-            orbDisplay = spawnItemDisplay(orbLaunchOrigin, orbVisualStack, 0.78f);
+            orbDisplay = ritualDisplays.spawn(ItemDisplay.class, orbLaunchOrigin, itemAppearance(orbVisualStack, 0.78f));
         } else if (tick == 11) {
             world.playSound(tableCenter, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.85f, 0.7f);
         } else if (tick == 17) {
@@ -215,8 +231,10 @@ public final class WorkbenchCinematic {
             current.setYaw((float) (tick * 12.0));
             orbDisplay.teleport(current);
 
-            var pulse = 0.78f + (float) (Math.sin(tick * 0.45) * 0.06);
-            setItemDisplayScale(orbDisplay, pulse);
+            if (tick != 0) {
+                var pulse = 0.78f + (float) (Math.sin(tick * 0.45) * 0.06);
+                DisplayPose.scaled(pulse).applyTo(orbDisplay, 1);
+            }
 
             if (tick % 2 == 0) {
                 var tableTop = tableCenter.clone().add(0, TABLE_TOP_HEIGHT, 0);
@@ -243,10 +261,11 @@ public final class WorkbenchCinematic {
             inkLaunchOrigin = playerChest.clone();
             patternLaunchOrigin = playerChest.clone();
 
-            inkDisplay = spawnItemDisplay(inkLaunchOrigin, new ItemStack(Material.GLOW_INK_SAC), 0.52f);
+            inkDisplay = ritualDisplays.spawn(ItemDisplay.class, inkLaunchOrigin,
+                    itemAppearance(new ItemStack(Material.GLOW_INK_SAC), 0.52f));
             var patternItem = ItemRegistry.get("FORGOTTEN_PATTERN");
             var patternStack = patternItem != null ? patternItem.toItemStack() : new ItemStack(Material.FLOWER_BANNER_PATTERN);
-            patternDisplay = spawnItemDisplay(patternLaunchOrigin, patternStack, 0.56f);
+            patternDisplay = ritualDisplays.spawn(ItemDisplay.class, patternLaunchOrigin, itemAppearance(patternStack, 0.56f));
 
             world.playSound(playerChest, Sound.ITEM_GLOW_INK_SAC_USE, 1.0f, 0.95f);
         }
@@ -259,7 +278,7 @@ public final class WorkbenchCinematic {
             orbLocation.setYaw((float) (tick * 22.0));
             orbDisplay.teleport(orbLocation);
             var throb = 0.80f + (float) (Math.sin(relativeTick * 0.65) * 0.08);
-            setItemDisplayScale(orbDisplay, throb);
+            DisplayPose.scaled(throb).applyTo(orbDisplay, 1);
         }
 
         // Etch the 9 crafting grid nodes in a clockwise spiral once catalysts arrive
@@ -279,8 +298,7 @@ public final class WorkbenchCinematic {
                 orbitRadius,
                 CATALYST_ORBIT_HEIGHT + verticalBob,
                 easedEntry,
-                0.55,
-                0.52f
+                0.55
         );
         updateOrbitingCatalyst(
                 patternDisplay,
@@ -289,8 +307,7 @@ public final class WorkbenchCinematic {
                 orbitRadius,
                 CATALYST_ORBIT_HEIGHT - verticalBob,
                 easedEntry,
-                0.38,
-                0.56f
+                0.38
         );
 
         if (entryProgress >= 0.7 && relativeTick % 2 == 0) {
@@ -318,8 +335,7 @@ public final class WorkbenchCinematic {
             double orbitRadius,
             double height,
             double entryProgress,
-            double arcHeight,
-            float scale
+            double arcHeight
     ) {
         if (display == null || !display.isValid()) return;
 
@@ -333,7 +349,6 @@ public final class WorkbenchCinematic {
         current.setYaw(facingCenterYaw);
         current.setPitch(24.0f);
         display.teleport(current);
-        setItemDisplayScale(display, scale);
     }
 
     private Location renderCraftingGridEtching(int litNodes, int relativeTick) {
@@ -360,9 +375,9 @@ public final class WorkbenchCinematic {
      * the top surface of the table, and a warping BlockDisplay replaces it on nearby clients.
      */
     private void executeParasiticLatch() {
-        removeItemDisplay(inkDisplay);
+        inkDisplay.remove();
         inkDisplay = null;
-        removeItemDisplay(patternDisplay);
+        patternDisplay.remove();
         patternDisplay = null;
 
         var latchPoint = tableCenter.clone().add(0, 1.0 + ORB_SURFACE_CLEARANCE, 0);
@@ -370,11 +385,21 @@ public final class WorkbenchCinematic {
             orbDisplay.teleport(latchPoint);
             orbDisplay.setGlowing(true);
             orbDisplay.setGlowColorOverride(SOUL_CYAN);
-            setItemDisplayScale(orbDisplay, 0.72f);
+            DisplayPose.scaled(0.72f).applyTo(orbDisplay, 1);
         }
 
-        blockChanges.show(craftingTableBlock, HIDDEN_TABLE, getNearbyViewers());
-        warpingTableDisplay = spawnWarpingTableDisplay(tableCenter.clone().add(0, 0.5, 0));
+        var activeViewers = ritualViewers.stream()
+                .filter(viewer -> viewer.isOnline() && viewer.getWorld() == world)
+                .toList();
+        blockChanges.show(craftingTableBlock, HIDDEN_TABLE, activeViewers);
+        warpingTableDisplay = ritualDisplays.spawn(BlockDisplay.class, tableCenter.clone().add(0, 0.5, 0), display -> {
+            display.setBlock(Material.CRAFTING_TABLE.createBlockData());
+            display.setBrightness(new Display.Brightness(15, 15));
+            display.setGlowing(true);
+            display.setGlowColorOverride(SOUL_CYAN);
+            display.setTeleportDuration(1);
+            DisplayPose.scaled(1f).applyTo(display, 0);
+        });
 
         player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 38, 0, false, false, false));
 
@@ -413,15 +438,8 @@ public final class WorkbenchCinematic {
                     .rotateX(twistAngle)
                     .rotateZ(-twistAngle * 0.75f);
 
-            var centeredOffset = new Vector3f(-0.5f * tableScale, -0.5f * tableScale, -0.5f * tableScale).rotate(rotation);
             warpingTableDisplay.teleport(coreLocation);
-            warpingTableDisplay.setInterpolationDelay(0);
-            warpingTableDisplay.setTransformation(new Transformation(
-                    centeredOffset,
-                    new AxisAngle4f(rotation),
-                    new Vector3f(tableScale, tableScale, tableScale),
-                    new AxisAngle4f()
-            ));
+            DisplayPose.of(new Vector3f(), rotation, tableScale).applyTo(warpingTableDisplay, 1);
         }
 
         if (orbDisplay != null && orbDisplay.isValid()) {
@@ -429,7 +447,7 @@ public final class WorkbenchCinematic {
             var orbLocation = tableCenter.clone().add(0, latchedY, 0);
             orbLocation.setYaw((float) (relativeTick * 42.0));
             orbDisplay.teleport(orbLocation);
-            setItemDisplayScale(orbDisplay, Math.max(0.28f, 0.72f * tableScale));
+            DisplayPose.scaled(Math.max(0.28f, 0.72f * tableScale)).applyTo(orbDisplay, 1);
         }
 
         // Cohesive cyan & ink implosion threads tightening around the collapsing table
@@ -455,9 +473,9 @@ public final class WorkbenchCinematic {
     private void executeTransmutation() {
         var core = tableCenter.clone().add(0, 0.35, 0);
 
-        removeItemDisplay(orbDisplay);
+        orbDisplay.remove();
         orbDisplay = null;
-        removeBlockDisplay(warpingTableDisplay);
+        warpingTableDisplay.remove();
         warpingTableDisplay = null;
         restoreCorruption();
 
@@ -472,11 +490,11 @@ public final class WorkbenchCinematic {
         var workbench = ItemRegistry.get("FORGOTTEN_WORKBENCH");
         if (workbench == null) return;
 
-        workbenchDisplay = spawnItemDisplay(core, workbench.toItemStack(), 0.25f);
-        if (workbenchDisplay != null) {
-            workbenchDisplay.setGlowing(true);
-            workbenchDisplay.setGlowColorOverride(SOUL_CYAN);
-        }
+        var appearance = itemAppearance(workbench.toItemStack(), 0.25f).andThen(display -> {
+            display.setGlowing(true);
+            display.setGlowColorOverride(SOUL_CYAN);
+        });
+        workbenchDisplay = ritualDisplays.spawn(ItemDisplay.class, core, appearance);
     }
 
     /**
@@ -518,9 +536,11 @@ public final class WorkbenchCinematic {
         var progress = Math.clamp(relativeTick / (double) duration, 0.0, 1.0);
         var easedLift = 1.0 - Math.pow(1.0 - progress, 2.2);
 
-        var scaleProgress = Math.clamp(relativeTick / 10.0, 0.0, 1.0);
-        var scale = 0.25f + (float) ((1.0 - Math.pow(1.0 - scaleProgress, 2.0)) * 0.57f);
-        setItemDisplayScale(workbenchDisplay, scale);
+        if (relativeTick != 0) {
+            var scaleProgress = Math.clamp(relativeTick / 10.0, 0.0, 1.0);
+            var scale = 0.25f + (float) ((1.0 - Math.pow(1.0 - scaleProgress, 2.0)) * 0.57f);
+            DisplayPose.scaled(scale).applyTo(workbenchDisplay, 1);
+        }
 
         var displayLocation = tableCenter.clone().add(0, 0.35 + easedLift * 0.65, 0);
         displayLocation.setYaw((float) (relativeTick * 11.0));
@@ -591,60 +611,14 @@ public final class WorkbenchCinematic {
         return point;
     }
 
-    private ItemDisplay spawnItemDisplay(Location location, ItemStack stack, float scale) {
-        if (!(world.spawnEntity(location, EntityType.ITEM_DISPLAY) instanceof ItemDisplay display)) {
-            return null;
-        }
-        display.setPersistent(false);
-        display.setItemStack(stack);
-        display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-        display.setBrightness(new Display.Brightness(15, 15));
-        display.setTeleportDuration(1);
-        display.setInterpolationDuration(1);
-        setItemDisplayScale(display, scale);
-        return display;
-    }
-
-    private BlockDisplay spawnWarpingTableDisplay(Location centerLocation) {
-        if (!(world.spawnEntity(centerLocation, EntityType.BLOCK_DISPLAY) instanceof BlockDisplay display)) {
-            return null;
-        }
-        display.setPersistent(false);
-        display.setBlock(Material.CRAFTING_TABLE.createBlockData());
-        display.setBrightness(new Display.Brightness(15, 15));
-        display.setGlowing(true);
-        display.setGlowColorOverride(SOUL_CYAN);
-        display.setTeleportDuration(1);
-        display.setInterpolationDuration(1);
-        display.setTransformation(new Transformation(
-                new Vector3f(-0.5f, -0.5f, -0.5f),
-                new AxisAngle4f(),
-                new Vector3f(1f, 1f, 1f),
-                new AxisAngle4f()
-        ));
-        return display;
-    }
-
-    private static void setItemDisplayScale(ItemDisplay display, float scale) {
-        display.setInterpolationDelay(0);
-        display.setTransformation(new Transformation(
-                new Vector3f(0f, 0f, 0f),
-                new AxisAngle4f(),
-                new Vector3f(scale, scale, scale),
-                new AxisAngle4f()
-        ));
-    }
-
-    private static void removeItemDisplay(ItemDisplay display) {
-        if (display != null && display.isValid()) {
-            display.remove();
-        }
-    }
-
-    private static void removeBlockDisplay(BlockDisplay display) {
-        if (display != null && display.isValid()) {
-            display.remove();
-        }
+    private static Consumer<ItemDisplay> itemAppearance(ItemStack stack, float scale) {
+        return display -> {
+            display.setItemStack(stack);
+            display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+            display.setBrightness(new Display.Brightness(15, 15));
+            display.setTeleportDuration(1);
+            DisplayPose.scaled(scale).applyTo(display, 0);
+        };
     }
 
     private static BlockData createSculkVein() {
@@ -791,15 +765,11 @@ public final class WorkbenchCinematic {
             runningTask = null;
         }
 
-        removeItemDisplay(orbDisplay);
+        ritualDisplays.close();
         orbDisplay = null;
-        removeItemDisplay(inkDisplay);
         inkDisplay = null;
-        removeItemDisplay(patternDisplay);
         patternDisplay = null;
-        removeBlockDisplay(warpingTableDisplay);
         warpingTableDisplay = null;
-        removeItemDisplay(workbenchDisplay);
         workbenchDisplay = null;
 
         blockChanges.restoreAll();
