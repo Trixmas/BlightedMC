@@ -1,5 +1,7 @@
 package fr.moussax.blightedSMP.engine.player.cinematic;
 
+import fr.moussax.bedrock.display.DisplayGroup;
+import fr.moussax.bedrock.display.DisplayPose;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import org.bukkit.*;
 import org.bukkit.block.Block;
@@ -8,16 +10,14 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.MultipleFacing;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
-import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.BoundingBox;
-import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
-import org.joml.AxisAngle4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.NonNull;
 
@@ -61,6 +61,7 @@ public final class FirstJoinCinematic {
     private static final double RING_WAVE_AMPLITUDE = 0.22;
     private static final double GROUND_ANGULAR_STEP_DEGREES = 12.0;
     private static final double SHARD_PHASE_OFFSET_DEGREES = 60.0;
+    private static final double SHARD_SPIN_STEP_DEGREES = 18.0;
     private static final double SHARD_SHATTER_RADIUS = 0.35;
     private static final double MINIMUM_SHOCKWAVE_RADIUS = 0.55;
     private static final double MAXIMUM_SHOCKWAVE_RADIUS = 3.2;
@@ -80,10 +81,12 @@ public final class FirstJoinCinematic {
     private final Player player;
     private final World world;
     private final CinematicBlockChanges blockChanges = new CinematicBlockChanges();
-    private final List<BlockDisplay> shards = new ArrayList<>();
+    private final BlockDisplay[] orbitingShards = new BlockDisplay[SHARD_COUNT];
     private final List<Block> veins = new ArrayList<>();
 
     private Location anchorOrigin;
+    private Location lastShardAnchor;
+    private DisplayGroup shardDisplays;
     private double effectiveLiftHeight = MAXIMUM_LIFT_HEIGHT;
     private boolean isSuspended;
     private boolean previousInvulnerable;
@@ -132,13 +135,23 @@ public final class FirstJoinCinematic {
 
             @Override
             public void run() {
-                if (!player.isOnline() || player.getWorld() != world) {
+                try {
+                    advance();
+                } catch (RuntimeException | Error failure) {
+                    stop();
+                    throw failure;
+                }
+            }
+
+            private void advance() {
+                if (!player.isOnline() || player.isDead() || player.getWorld() != world) {
                     stop();
                     return;
                 }
 
                 if (tick == -WARMUP_TICKS) {
                     anchorOrigin = player.getLocation().clone();
+                    shardDisplays = DisplayGroup.forViewers(player);
                     effectiveLiftHeight = measureEffectiveLiftHeight(anchorOrigin);
                     planCorruption(anchorOrigin);
                     beginSuspension();
@@ -203,7 +216,9 @@ public final class FirstJoinCinematic {
             runningTask = null;
         }
         releaseSuspension();
-        cleanupShards();
+        if (shardDisplays != null) {
+            shardDisplays.close();
+        }
         blockChanges.restoreAll();
         shownVeins = 0;
         ACTIVE_INSTANCES.remove(player.getUniqueId(), this);
@@ -226,7 +241,6 @@ public final class FirstJoinCinematic {
 
         if (tick == GATHER_END_TICK) {
             player.playSound(suspended, Sound.PARTICLE_SOUL_ESCAPE, 0.9f, 0.5f);
-            spawnOrbitingShards(suspended);
         }
 
         if (tick == 56) {
@@ -609,63 +623,51 @@ public final class FirstJoinCinematic {
         }
     }
 
-    private void spawnOrbitingShards(Location location) {
-        var halfSize = -SHARD_SIZE / 2f;
-        for (var index = 0; index < SHARD_COUNT; index++) {
-            if (!(world.spawnEntity(location, EntityType.BLOCK_DISPLAY) instanceof BlockDisplay display)) {
-                continue;
-            }
-            display.setPersistent(false);
-            display.setBlock(Material.SCULK.createBlockData());
-            display.setBrightness(new Display.Brightness(15, 15));
-            display.setGlowing(true);
-            display.setGlowColorOverride(SOUL_CYAN);
-            display.setTransformation(new Transformation(
-                    new Vector3f(halfSize, halfSize, halfSize),
-                    new AxisAngle4f(),
-                    new Vector3f(SHARD_SIZE, SHARD_SIZE, SHARD_SIZE),
-                    new AxisAngle4f()
-            ));
-            display.setTeleportDuration(1);
-            display.setInterpolationDuration(1);
-            shards.add(display);
-        }
-    }
-
     private void updateOrbitingShards(Location center, int tick) {
-        if (shards.isEmpty()) return;
-
         var progress = Math.clamp((tick - GATHER_END_TICK) / (double) (BURST_TICK - GATHER_END_TICK), 0.0, 1.0);
         var radius = 1.85 - (progress * progress * 1.75);
         var baseAngle = vortexBaseAngle(tick, progress) + SHARD_PHASE_OFFSET_DEGREES;
-        var spinRadians = (float) Math.toRadians((tick - GATHER_END_TICK) * 18.0);
-        var halfSize = -SHARD_SIZE / 2f;
-        var shardSpacing = 360.0 / shards.size();
+        var spinRadians = (float) Math.toRadians((tick - GATHER_END_TICK) * SHARD_SPIN_STEP_DEGREES);
+        var shardSpacing = 360.0 / SHARD_COUNT;
+        var isFirstPose = tick == GATHER_END_TICK;
+        var hasAnchorMoved = lastShardAnchor == null || center.getY() != lastShardAnchor.getY();
+        if (hasAnchorMoved) {
+            // Keep the orbit in world axes while the suspended anchor moves vertically.
+            lastShardAnchor = new Location(world, center.getX(), center.getY(), center.getZ());
+        }
 
         var chest = center.clone().add(0, CHEST_HEIGHT_OFFSET, 0);
 
-        for (var index = 0; index < shards.size(); index++) {
-            var display = shards.get(index);
-            if (!display.isValid()) continue;
-
+        for (var index = 0; index < SHARD_COUNT; index++) {
+            var display = orbitingShards[index];
+            if (!isFirstPose && !display.isValid()) continue;
             var angle = Math.toRadians(baseAngle + (index * shardSpacing));
             var offsetX = Math.cos(angle) * radius;
             var offsetZ = Math.sin(angle) * radius;
             var offsetY = RING_CENTER_HEIGHT + Math.sin(angle * 2.0 + tick * 0.25) * RING_WAVE_AMPLITUDE;
 
-            var shardLocation = center.clone().add(offsetX, offsetY, offsetZ);
-            shardLocation.setYaw((float) Math.toDegrees(angle) + 90.0f);
-            display.teleport(shardLocation);
+            var rotation = new Quaternionf().rotateAxis(spinRadians + index, 0.5f, 1.0f, 0.3f);
+            var pose = DisplayPose.of(new Vector3f((float) offsetX, (float) offsetY, (float) offsetZ),
+                    rotation, SHARD_SIZE);
+            if (isFirstPose) {
+                display = shardDisplays.spawn(BlockDisplay.class, lastShardAnchor, shard -> {
+                    shard.setBlock(Material.SCULK.createBlockData());
+                    shard.setBrightness(new Display.Brightness(15, 15));
+                    shard.setGlowing(true);
+                    shard.setGlowColorOverride(SOUL_CYAN);
+                    shard.setTeleportDuration(1);
+                    pose.applyTo(shard, 0);
+                });
+                orbitingShards[index] = display;
+            } else {
+                if (hasAnchorMoved) {
+                    display.teleport(lastShardAnchor);
+                }
+                pose.applyTo(display, 1);
+            }
 
-            display.setInterpolationDelay(0);
-            display.setTransformation(new Transformation(
-                    new Vector3f(halfSize, halfSize, halfSize),
-                    new AxisAngle4f(spinRadians + index, 0.5f, 1.0f, 0.3f),
-                    new Vector3f(SHARD_SIZE, SHARD_SIZE, SHARD_SIZE),
-                    new AxisAngle4f()
-            ));
-
-            if (tick % 2 == 0) {
+            if (tick % 2 == 0 && display.isValid()) {
+                var shardLocation = center.clone().add(offsetX, offsetY, offsetZ);
                 var toChest = chest.toVector().subtract(shardLocation.toVector()).normalize();
                 world.spawnParticle(Particle.SOUL, shardLocation, 0, toChest.getX(), toChest.getY(), toChest.getZ(), 0.14);
             }
@@ -674,10 +676,10 @@ public final class FirstJoinCinematic {
 
     private void shatterShards(Location chest) {
         var sculkData = Material.SCULK.createBlockData();
-        var shardSpacing = 360.0 / Math.max(1, shards.size());
+        var shardSpacing = 360.0 / SHARD_COUNT;
 
-        for (var index = 0; index < shards.size(); index++) {
-            var display = shards.get(index);
+        for (var index = 0; index < SHARD_COUNT; index++) {
+            var display = orbitingShards[index];
             if (!display.isValid()) continue;
 
             var angle = Math.toRadians(index * shardSpacing);
@@ -689,15 +691,7 @@ public final class FirstJoinCinematic {
             world.spawnParticle(Particle.BLOCK, burstPoint, 8, 0.15, 0.15, 0.15, 0.15, sculkData);
             world.spawnParticle(Particle.SCULK_CHARGE_POP, burstPoint, 3, 0.08, 0.08, 0.08, 0.04);
         }
-        cleanupShards();
-    }
-
-    private void cleanupShards() {
-        for (var display : shards) {
-            if (display.isValid()) {
-                display.remove();
-            }
-        }
-        shards.clear();
+        shardDisplays.close();
+        Arrays.fill(orbitingShards, null);
     }
 }
