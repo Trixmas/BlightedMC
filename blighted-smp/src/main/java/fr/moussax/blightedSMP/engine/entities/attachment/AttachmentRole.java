@@ -1,5 +1,9 @@
 package fr.moussax.blightedSMP.engine.entities.attachment;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Optional;
+
 /**
  * Determines how an attachment moves and whether damage to it is routed to its owner.
  */
@@ -20,10 +24,10 @@ enum AttachmentRole {
      */
     SUBORDINATE;
 
-    static AttachmentRole fromSavedName(String name) {
+    static Optional<AttachmentRole> fromSavedName(@Nullable String name) {
         for (var role : values()) {
-            if (role.name().equals(name)) return role;
+            if (role.name().equals(name)) return Optional.of(role);
         }
-        return SUBORDINATE;
+        return Optional.empty();
     }
 }

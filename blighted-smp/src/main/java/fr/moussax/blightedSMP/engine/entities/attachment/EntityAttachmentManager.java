@@ -12,6 +12,7 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
@@ -49,6 +50,7 @@ public final class EntityAttachmentManager implements EntityAttachments {
 
     private final BlightedEntity owner;
     private final Map<UUID, Binding> attachments = new LinkedHashMap<>();
+    private final Set<UUID> rejectedAttachmentIds = new HashSet<>();
     private @Nullable List<Binding> snapshot = List.of();
     private @Nullable BukkitTask syncTask;
 
@@ -186,6 +188,7 @@ public final class EntityAttachmentManager implements EntityAttachments {
 
     private void bind(Entity attachment, AttachmentRole role, AttachmentPlacement placement) {
         var id = attachment.getUniqueId();
+        rejectedAttachmentIds.remove(id);
         var previous = BINDINGS_BY_ID.get(id);
         if (previous != null) {
             if (previous.manager != this) {
@@ -335,11 +338,31 @@ public final class EntityAttachmentManager implements EntityAttachments {
     }
 
     /**
-     * Removes every tracked attachment from the world. Safe to call repeatedly.
+     * Removes tracked attachments and loaded rejected attachments still marked for this owner.
+     * Safe to call repeatedly.
      */
     public void removeAll() {
         for (var binding : attachmentSnapshot()) {
             removeAttachment(binding);
+        }
+        removeRejectedAttachments();
+    }
+
+    private void removeRejectedAttachments() {
+        var live = owner.getEntity();
+        if (live == null || rejectedAttachmentIds.isEmpty()) return;
+
+        var ownerId = live.getUniqueId();
+        var rejected = List.copyOf(rejectedAttachmentIds);
+        rejectedAttachmentIds.clear();
+        for (var id : rejected) {
+            var attachment = Bukkit.getEntity(id);
+            if (attachment == null || attachment instanceof Player) continue;
+
+            // A rejected entity may have been claimed by another owner since it was loaded.
+            if (savedOwnerId(attachment).filter(ownerId::equals).isPresent()) {
+                attachment.remove();
+            }
         }
     }
 
@@ -375,7 +398,10 @@ public final class EntityAttachmentManager implements EntityAttachments {
      * @return the owner identifier, or empty if the marker is missing or malformed
      */
     public static Optional<UUID> savedOwnerId(Entity entity) {
-        var encoded = entity.getPersistentDataContainer().get(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
+        var metadata = entity.getPersistentDataContainer();
+        if (!metadata.has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING)) return Optional.empty();
+
+        var encoded = metadata.get(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
         if (encoded == null || !SAVED_OWNER_ID_PATTERN.matcher(encoded).matches()) return Optional.empty();
 
         return Optional.of(UUID.fromString(encoded));
@@ -383,21 +409,47 @@ public final class EntityAttachmentManager implements EntityAttachments {
 
     /**
      * Restores an attachment's saved role and placement for this owner.
+     * Entities with invalid metadata stay unbound until owner cleanup.
      */
     public void restoreSavedAttachment(Entity attachment) {
         var metadata = attachment.getPersistentDataContainer();
-        var role = metadata.get(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING);
-        if (role == null) return;
+        var savedName = metadata.has(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING)
+                ? metadata.get(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING) : null;
+        var role = AttachmentRole.fromSavedName(savedName).orElse(null);
+        var placement = role == null ? null : readSavedPlacement(metadata);
+        if (role == null || placement == null) {
+            var id = attachment.getUniqueId();
+            var previous = BINDINGS_BY_ID.get(id);
+            if (previous != null) previous.manager.unbind(previous);
+            rejectedAttachmentIds.add(id);
+            return;
+        }
+        bind(attachment, role, placement);
+    }
 
-        double xOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE, 0.0);
-        double yOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE, 0.0);
-        double zOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE, 0.0);
-        if (!Double.isFinite(xOffset) || !Double.isFinite(yOffset) || !Double.isFinite(zOffset)) return;
+    private static @Nullable AttachmentPlacement readSavedPlacement(PersistentDataContainer metadata) {
+        var hasValidOffsetTypes = canReadSavedValue(metadata, ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE)
+                && canReadSavedValue(metadata, ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE)
+                && canReadSavedValue(metadata, ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE);
+        var hasValidFacingTypes = canReadSavedValue(metadata, ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE)
+                && canReadSavedValue(metadata, ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE);
+        if (!hasValidOffsetTypes || !hasValidFacingTypes) return null;
+
+        var xOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE, 0.0);
+        var yOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE, 0.0);
+        var zOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE, 0.0);
+        var hasFiniteOffsets = Double.isFinite(xOffset) && Double.isFinite(yOffset) && Double.isFinite(zOffset);
+        if (!hasFiniteOffsets) return null;
 
         var syncYaw = metadata.getOrDefault(ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE, (byte) 1) == 1;
         var syncPitch = metadata.getOrDefault(ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE, (byte) 0) == 1;
-        var placement = new AttachmentPlacement(xOffset, yOffset, zOffset,
+        return new AttachmentPlacement(xOffset, yOffset, zOffset,
                 AttachmentPlacement.Facing.fromSavedFlags(syncYaw, syncPitch));
-        bind(attachment, AttachmentRole.fromSavedName(role), placement);
+    }
+
+    private static boolean canReadSavedValue(
+            PersistentDataContainer metadata, NamespacedKey key, PersistentDataType<?, ?> type
+    ) {
+        return !metadata.has(key) || metadata.has(key, type);
     }
 }
