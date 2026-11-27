@@ -85,18 +85,14 @@ public final class BlightedSounds {
     );
 
     public static final SoundSequence FORGE_ITEM = new SoundSequence(
-            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 1.0f, 0.50f, 0L),
-            new SoundCue(Sound.BLOCK_SCULK_CATALYST_BLOOM, 0.9f, 0.50f, 2L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 1.0f, 0.50f, 4L),
-            new SoundCue(Sound.ENTITY_WARDEN_HEARTBEAT, 1.2f, 0.50f, 6L),
-            new SoundCue(Sound.ENTITY_WARDEN_ROAR, 0.6f, 0.50f, 6L),
-            new SoundCue(Sound.BLOCK_TRIAL_SPAWNER_SPAWN_MOB, 1.2f, 0.50f, 8L),
-            new SoundCue(Sound.BLOCK_HEAVY_CORE_PLACE, 1.2f, 0.50f, 10L),
-            new SoundCue(Sound.PARTICLE_SOUL_ESCAPE, 0.9f, 0.50f, 10L),
-            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, 1.0f, 0.50f, 12L),
-            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN, 1.0f, 0.50f, 14L),
-            new SoundCue(Sound.BLOCK_TRIAL_SPAWNER_OMINOUS_ACTIVATE, 1.3f, 0.50f, 16L),
-            new SoundCue(Sound.BLOCK_VAULT_ACTIVATE, 1.1f, 0.50f, 18L),
-            new SoundCue(Sound.BLOCK_ANVIL_LAND, 0.9f, 0.50f, 20L)
+            new SoundCue(Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.95f, 0.55f, 0L),
+            new SoundCue(Sound.BLOCK_SCULK_CHARGE, 0.70f, 0.65f, 1L),
+            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 0.90f, 0.75f, 4L),
+            new SoundCue(Sound.BLOCK_HEAVY_CORE_PLACE, 1.10f, 0.65f, 8L),
+            new SoundCue(Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.00f, 0.70f, 12L),
+            new SoundCue(Sound.PARTICLE_SOUL_ESCAPE, 0.85f, 0.80f, 12L),
+            new SoundCue(Sound.ENTITY_WARDEN_HEARTBEAT, 0.95f, 0.60f, 16L),
+            new SoundCue(Sound.BLOCK_ANVIL_LAND, 0.95f, 0.70f, 18L),
+            new SoundCue(Sound.BLOCK_VAULT_ACTIVATE, 0.95f, 0.65f, 21L)
     );
 }

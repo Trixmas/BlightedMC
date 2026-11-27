@@ -1,16 +1,17 @@
 package fr.moussax.blightedSMP.engine.recipes.forging.menu;
 
-import fr.moussax.blightedSMP.content.sound.BlightedSounds;
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
-import fr.moussax.blightedSMP.engine.recipes.forging.ForgeFuel;
-import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
-import fr.moussax.bedrock.ui.menu.Menu;
-import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.bedrock.scheduling.PluginContext;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.bedrock.text.Messenger;
+import fr.moussax.bedrock.ui.menu.Menu;
+import fr.moussax.bedrock.ui.menu.TickableMenu;
+import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.blightedSMP.content.sound.BlightedSounds;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
+import fr.moussax.blightedSMP.engine.recipes.forging.ForgeFuel;
+import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -18,11 +19,8 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-import fr.moussax.bedrock.ui.menu.TickableMenu;
-
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
 public final class ForgeMenu extends Menu implements TickableMenu {
 
@@ -321,7 +319,8 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         if (addedFuel > 0) {
             blightedPlayer.addForgeFuel(addedFuel);
             blightedPlayer.saveData();
-            player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL_LAVA, 1f, 0f);
+            player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL_LAVA, 0.9f, 0.6f);
+            player.playSound(player.getLocation(), Sound.BLOCK_SCULK_CHARGE, 0.35f, 0.55f);
             refresh(player);
         } else {
             Messenger.warn(player, "No suitable fuel found in your inventory!");
