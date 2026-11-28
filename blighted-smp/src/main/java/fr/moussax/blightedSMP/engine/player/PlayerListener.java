@@ -3,8 +3,8 @@ package fr.moussax.blightedSMP.engine.player;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
-import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.player.cinematic.FirstJoinCinematic;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
@@ -16,24 +16,21 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.util.io.BukkitObjectInputStream;
-import org.bukkit.util.io.BukkitObjectOutputStream;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 public final class PlayerListener implements Listener {
+
+    private final SoulboundItems soulboundItems = new SoulboundItems();
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         BlightedPlayer.get(event.getPlayer());
         event.setJoinMessage(" §f" + event.getPlayer().getName() + " §7joined the SMP.");
+
+        if (!player.isDead()) restoreSoulboundItems(player);
 
         if (!player.hasPlayedBefore()) {
             new FirstJoinCinematic(BlightedSMP.getInstance(), player).start();
@@ -71,29 +68,26 @@ public final class PlayerListener implements Listener {
         }
     }
 
-    private static final Map<UUID, List<ItemStack>> SAVED_SOULBOUND_ITEMS = new ConcurrentHashMap<>();
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSoulboundDrops(PlayerDeathEvent event) {
+        var player = event.getEntity();
+        try {
+            if (soulboundItems.retainDrops(event)) {
+                // The vanilla inventory must be cleared before saving the pending items.
+                Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
+                    if (player.isOnline()) player.saveData();
+                });
+            }
+        } catch (IOException failure) {
+            logSoulboundFailure(player, "retain death drops", failure);
+        }
+    }
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player deadPlayer = event.getEntity();
 
         clearTargetedMobs(deadPlayer);
-
-        if (!event.getKeepInventory()) {
-            List<ItemStack> drops = event.getDrops();
-            List<ItemStack> kept = new ArrayList<>();
-            for (Iterator<ItemStack> iterator = drops.iterator(); iterator.hasNext(); ) {
-                ItemStack drop = iterator.next();
-                if (BlightedItem.isSoulbound(drop)) {
-                    kept.add(drop.clone());
-                    iterator.remove();
-                }
-            }
-            if (!kept.isEmpty()) {
-                SAVED_SOULBOUND_ITEMS.put(deadPlayer.getUniqueId(), kept);
-                persistSoulboundItems(deadPlayer.getUniqueId(), kept);
-            }
-        }
 
         String deathMessage = event.getDeathMessage();
         if (deathMessage == null) return;
@@ -141,52 +135,23 @@ public final class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
-        List<ItemStack> saved = loadAndRemoveSoulboundItems(player.getUniqueId());
-        if (saved != null && !saved.isEmpty()) {
-            for (ItemStack item : saved) {
-                var leftover = player.getInventory().addItem(item);
-                for (ItemStack overflow : leftover.values()) {
-                    player.getWorld().dropItemNaturally(player.getLocation(), overflow);
-                }
+        Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
+            if (player.isOnline() && !player.isDead()) restoreSoulboundItems(player);
+        });
+    }
+
+    private void restoreSoulboundItems(Player player) {
+        try {
+            if (soulboundItems.restorePendingItems(player)) {
+                player.sendMessage("§eMake room in your inventory and rejoin to recover your remaining soulbound items.");
             }
+        } catch (IOException failure) {
+            logSoulboundFailure(player, "restore pending items", failure);
         }
     }
 
-    private void persistSoulboundItems(UUID playerId, List<ItemStack> items) {
-        File folder = new File(BlightedSMP.getInstance().getDataFolder(), "soulbound");
-        if (!folder.exists() && !folder.mkdirs()) {
-            return;
-        }
-        File targetFile = new File(folder, playerId.toString() + ".bin");
-        try (var output = new BukkitObjectOutputStream(new FileOutputStream(targetFile))) {
-            output.writeInt(items.size());
-            for (ItemStack item : items) {
-                output.writeObject(item);
-            }
-        } catch (IOException exception) {
-            BlightedSMP.getInstance().getLogger().warning("Failed to persist soulbound items for " + playerId + ": " + exception.getMessage());
-        }
-    }
-
-    private List<ItemStack> loadAndRemoveSoulboundItems(UUID playerId) {
-        List<ItemStack> inMemory = SAVED_SOULBOUND_ITEMS.remove(playerId);
-        File folder = new File(BlightedSMP.getInstance().getDataFolder(), "soulbound");
-        File targetFile = new File(folder, playerId.toString() + ".bin");
-        if (!targetFile.exists()) {
-            return inMemory;
-        }
-
-        List<ItemStack> loadedItems = new ArrayList<>();
-        try (var input = new BukkitObjectInputStream(new FileInputStream(targetFile))) {
-            int count = input.readInt();
-            for (int index = 0; index < count; index++) {
-                loadedItems.add((ItemStack) input.readObject());
-            }
-        } catch (IOException | ClassNotFoundException exception) {
-            BlightedSMP.getInstance().getLogger().warning("Failed to load soulbound items for " + playerId + ": " + exception.getMessage());
-        } finally {
-            targetFile.delete();
-        }
-        return inMemory != null && !inMemory.isEmpty() ? inMemory : loadedItems;
+    private void logSoulboundFailure(Player player, String action, IOException failure) {
+        BlightedSMP.getInstance().getLogger().log(Level.WARNING,
+                "Could not " + action + " for " + player.getUniqueId(), failure);
     }
 }
