@@ -4,6 +4,7 @@ import fr.moussax.bedrock.utils.debug.Log;
 import lombok.Getter;
 
 import java.sql.*;
+import java.util.HashSet;
 import java.util.UUID;
 
 /**
@@ -21,7 +22,16 @@ public final class PluginDatabase {
      */
     public PluginDatabase(String path) throws SQLException {
         this.connection = DriverManager.getConnection("jdbc:sqlite:" + path);
-        initializeSchema();
+        try {
+            initializeSchema();
+        } catch (SQLException failure) {
+            try {
+                connection.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
     }
 
     /**
@@ -67,14 +77,20 @@ public final class PluginDatabase {
                         """
                 );
 
-                try {
-                    statement.execute("ALTER TABLE players RENAME COLUMN gems TO blight");
-                } catch (SQLException _) {
+                var playerColumns = new HashSet<String>();
+                try (var columns = statement.executeQuery("PRAGMA table_info(players)")) {
+                    while (columns.next()) playerColumns.add(columns.getString("name"));
                 }
 
-                try {
+                if (!playerColumns.contains("blight")) {
+                    if (!playerColumns.contains("gems")) {
+                        throw new SQLException("Cannot migrate players: expected the blight or gems column.");
+                    }
+                    statement.execute("ALTER TABLE players RENAME COLUMN gems TO blight");
+                }
+
+                if (!playerColumns.contains("forge_fuel")) {
                     statement.execute("ALTER TABLE players ADD COLUMN forge_fuel INTEGER NOT NULL DEFAULT 0");
-                } catch (SQLException _) {
                 }
             }
         }
