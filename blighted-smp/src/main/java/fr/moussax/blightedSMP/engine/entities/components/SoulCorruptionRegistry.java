@@ -15,7 +15,10 @@ public final class SoulCorruptionRegistry {
 
     private static final Map<String, IntFunction<EntityComponent>> AFFIXES = Map.ofEntries(
             Map.entry(BurningComponent.ID, BurningComponent::new),
+            Map.entry(ChainsComponent.ID, ChainsComponent::new),
+            Map.entry(DeflectComponent.ID, DeflectComponent::new),
             Map.entry(FreezingComponent.ID, FreezingComponent::new),
+            Map.entry(GravityPulseComponent.ID, GravityPulseComponent::new),
             Map.entry(LifeLeechComponent.ID, LifeLeechComponent::new),
             Map.entry(SwiftnessComponent.ID, SwiftnessComponent::new),
             Map.entry(PersistenceComponent.ID, PersistenceComponent::new),

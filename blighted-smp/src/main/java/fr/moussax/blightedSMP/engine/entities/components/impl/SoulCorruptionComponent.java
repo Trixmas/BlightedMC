@@ -7,20 +7,20 @@ import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
-import org.bukkit.entity.AbstractArrow;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Mob;
-import org.bukkit.entity.Player;
-import org.bukkit.entity.Trident;
+import org.bukkit.entity.*;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Shared tier and combat source rules for Soul Corruption affixes. */
-abstract class SoulCorruptionComponent implements EntityComponent {
+/**
+ * Shared tier and combat source rules for Soul Corruption affixes.
+ */
+sealed abstract class SoulCorruptionComponent implements EntityComponent permits
+        BubbleShieldComponent, BurningComponent, ChainsComponent, DeflectComponent,
+        FreezingComponent, GravityPulseComponent, LifeLeechComponent, PersistenceComponent,
+        SoulStrikeComponent, SoulWaveComponent, SwiftnessComponent, ZappingComponent {
 
     protected final int tier;
     private final String id;
