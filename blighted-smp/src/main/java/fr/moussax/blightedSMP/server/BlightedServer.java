@@ -7,7 +7,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 
@@ -30,14 +30,16 @@ public final class BlightedServer {
     }
 
     /**
-     * Rehydrates loaded entities across all loaded chunks asynchronously in batches.
+     * Rehydrates entities already loaded at startup in batches on the server thread.
      *
      * @param plugin plugin instance handling task scheduling
      */
     public static void rehydrateEntitiesOnLoadedChunks(JavaPlugin plugin) {
         List<Chunk> chunks = new ArrayList<>();
         for (World world : plugin.getServer().getWorlds()) {
-            Collections.addAll(chunks, world.getLoadedChunks());
+            for (var chunk : world.getLoadedChunks()) {
+                if (chunk.isEntitiesLoaded()) chunks.add(chunk);
+            }
         }
 
         if (chunks.isEmpty()) return;
@@ -57,8 +59,8 @@ public final class BlightedServer {
                 while (iterator.hasNext() && currentBatch < BATCH_SIZE) {
                     Chunk chunk = iterator.next();
 
-                    if (chunk.isLoaded()) {
-                        EntityManager.rehydrateChunk(chunk);
+                    if (chunk.isEntitiesLoaded()) {
+                        EntityManager.rehydrateEntities(Arrays.asList(chunk.getEntities()));
                     }
 
                     currentBatch++;

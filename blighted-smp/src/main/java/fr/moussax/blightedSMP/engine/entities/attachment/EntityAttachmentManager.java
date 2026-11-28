@@ -389,7 +389,7 @@ public final class EntityAttachmentManager implements EntityAttachments {
      * Checks for a saved owner marker, including when its value is malformed.
      */
     public static boolean hasSavedOwner(Entity entity) {
-        return entity.getPersistentDataContainer().has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
+        return entity.getPersistentDataContainer().has(ATTACHMENT_OWNER_KEY);
     }
 
     /**

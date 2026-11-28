@@ -4,13 +4,14 @@ import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import org.bukkit.Bukkit;
-import org.bukkit.Chunk;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ public final class EntityManager {
 
     private static final Map<UUID, BlightedEntity> BLIGHTED_ENTITIES = new ConcurrentHashMap<>();
     private static final long ORPHAN_SWEEP_PERIOD_TICKS = 100L; // 5s
+    private static final long ATTACHMENT_OWNER_LOAD_GRACE_TICKS = 3L;
 
     private EntityManager() {
     }
@@ -127,19 +129,14 @@ public final class EntityManager {
     }
 
     /**
-     * Rehydrates blighted entities and attachment entities stored in persistent data when chunk loads.
-     *
-     * @param chunk loaded chunk to rehydrate
+     * Restores runtime state from loaded entities on the server thread.
+     * Ignores entities that have since unloaded and defers orphan cleanup to allow nearby owners to load.
      */
-    public static void rehydrateChunk(Chunk chunk) {
-        if (chunk == null || !chunk.isLoaded()) {
-            return;
-        }
-        Entity[] entities = chunk.getEntities();
-
+    public static void rehydrateEntities(Collection<? extends Entity> entities) {
         // Pass 1: rehydrate main blighted entities.
         for (Entity entity : entities) {
             if (!(entity instanceof LivingEntity living)) continue;
+            if (!living.isValid()) continue;
             if (!living.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
 
             PersistentDataContainer persistentDataContainer = living.getPersistentDataContainer();
@@ -147,8 +144,8 @@ public final class EntityManager {
 
             BlightedEntity existing = BLIGHTED_ENTITIES.get(living.getUniqueId());
             if (existing != null) {
-                existing.attachToExisting(living);
-                continue;
+                if (existing.getEntity() == living) continue;
+                existing.cleanup();
             }
 
             String entityId = persistentDataContainer.get(ENTITY_ID_KEY, PersistentDataType.STRING);
@@ -158,27 +155,28 @@ public final class EntityManager {
             blighted.attachToExisting(living);
         }
 
-        boolean hasAttachments = false;
+        var attachments = new ArrayList<Entity>();
 
         // Pass 2: re-register attachment entities carrying ATTACHMENT_OWNER_KEY.
         for (Entity entity : entities) {
+            if (entity instanceof Player || !entity.isValid()) continue;
             if (!entity.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
 
             if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
-            hasAttachments = true;
+            attachments.add(entity);
 
             EntityAttachmentManager.savedOwnerId(entity)
                     .map(BLIGHTED_ENTITIES::get)
                     .ifPresent(owner -> owner.restoreSavedAttachment(entity));
         }
 
-        if (!hasAttachments) return;
+        if (attachments.isEmpty()) return;
 
         // Pass 3: Purge orphan attachments whose owner entity no longer exists.
         Bukkit.getScheduler().runTaskLater(BlightedSMP.getInstance(), () -> {
-            if (!chunk.isLoaded()) return;
-            for (Entity entity : chunk.getEntities()) {
+            for (var entity : attachments) {
+                if (!entity.isValid()) continue;
                 if (!entity.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
                 if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
@@ -191,6 +189,6 @@ public final class EntityManager {
                     entity.remove();
                 }
             }
-        }, 3L);
+        }, ATTACHMENT_OWNER_LOAD_GRACE_TICKS);
     }
 }

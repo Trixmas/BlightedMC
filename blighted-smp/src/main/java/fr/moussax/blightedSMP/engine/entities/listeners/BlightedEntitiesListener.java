@@ -16,10 +16,11 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.*;
-import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.util.Vector;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -243,8 +244,9 @@ public final class BlightedEntitiesListener implements Listener {
     }
 
     @EventHandler
-    public void onChunkLoad(ChunkLoadEvent event) {
-        Bukkit.getScheduler().runTaskLater(BlightedSMP.getInstance(), () -> EntityManager.rehydrateChunk(event.getChunk()), 1L);
+    public void onEntitiesLoad(EntitiesLoadEvent event) {
+        var loadedEntities = List.copyOf(event.getEntities());
+        Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> EntityManager.rehydrateEntities(loadedEntities));
     }
 
     private Player getPlayerDamager(Entity damager) {
