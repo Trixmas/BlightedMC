@@ -4,7 +4,9 @@ import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
+import fr.moussax.blightedSMP.engine.entities.components.impl.BubbleShieldComponent;
 import fr.moussax.blightedSMP.engine.entities.defense.EntityImmunity;
+import fr.moussax.blightedSMP.engine.entities.spawnable.SpawnableEntity;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
@@ -16,6 +18,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.*;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.util.Vector;
@@ -128,12 +132,16 @@ public final class BlightedEntitiesListener implements Listener {
         handleResistance(blighted, entity, event);
 
         blighted.onDamageTaken(event);
-        for (var component : blighted.getComponents()) {
-            component.onDamageTaken(blighted, event);
-        }
+        if (event.isCancelled()) return;
 
-        if (event.isCancelled()) {
-            return;
+        var components = blighted.getComponents();
+        for (var component : components) {
+            component.onDamageTaken(blighted, event);
+            if (event.isCancelled()) return;
+        }
+        for (var component : components) {
+            component.absorbDamage(blighted, event);
+            if (event.isCancelled()) return;
         }
 
         double remainingHealth = entity.getHealth() - event.getFinalDamage();
@@ -232,7 +240,7 @@ public final class BlightedEntitiesListener implements Listener {
         if (blighted == null) return;
         EntityManager.removeDirectBlightedEntity(uuid);
 
-        blighted.cleanup();
+        blighted.cleanupAfterDeath(dead.getLocation());
 
         BlightedPlayer killer = dead.getKiller() != null ? BlightedPlayer.get(dead.getKiller()) : null;
 
@@ -247,6 +255,40 @@ public final class BlightedEntitiesListener implements Listener {
     public void onEntitiesLoad(EntitiesLoadEvent event) {
         var loadedEntities = List.copyOf(event.getEntities());
         Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> EntityManager.rehydrateEntities(loadedEntities));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntityRemove(EntityRemoveEvent event) {
+        var removed = event.getEntity();
+        var tracked = EntityManager.getDirectBlightedEntity(removed.getUniqueId());
+        if (!(tracked instanceof SpawnableEntity spawnable) || !spawnable.isSoulCorrupted()) return;
+
+        // Spigot calls this while removing the handle. Defer cleanup until it has finished.
+        Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
+            if (EntityManager.getDirectBlightedEntity(removed.getUniqueId()) == spawnable && !spawnable.isAlive()) {
+                spawnable.cleanup();
+            }
+        });
+    }
+
+    @EventHandler
+    public void onServerLoad(ServerLoadEvent event) {
+        SpawnableEntity.pruneCorruptionOutlines();
+    }
+
+    @EventHandler
+    public void onPluginDisable(PluginDisableEvent event) {
+        if (event.getPlugin() != BlightedSMP.getInstance()) return;
+
+        for (var wrapper : EntityManager.getActiveEntities()) {
+            var living = wrapper.getEntity();
+            if (living == null) continue;
+
+            // Shield displays survive reload in loaded chunks. Keep the mob's saved combat state intact.
+            var shield = wrapper.getComponent(BubbleShieldComponent.class);
+            if (shield != null) shield.onDestroy(living);
+        }
+        SpawnableEntity.clearCorruptionOutlines();
     }
 
     private Player getPlayerDamager(Entity damager) {

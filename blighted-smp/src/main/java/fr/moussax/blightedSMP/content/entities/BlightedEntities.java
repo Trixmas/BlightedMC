@@ -40,5 +40,6 @@ public class BlightedEntities implements RegistryModule<Consumer<BlightedEntity>
         registry.accept(new Endersent());
         registry.accept(new Watchling());
         registry.accept(new Illusioner());
+        registry.accept(new CorruptionDummy());
     }
 }

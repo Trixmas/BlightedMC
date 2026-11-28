@@ -108,22 +108,22 @@ class SpawningRuleTest {
     }
 
     @Test
-    @DisplayName("SpawningBuilder should properly configure and validate elite affixes")
-    void testAffixesConfiguration() {
+    @DisplayName("SpawningBuilder should properly configure and validate Soul Corruption")
+    void testCorruptionConfiguration() {
         SpawningBuilder builder = new SpawningBuilder();
-        assertEquals(0.0, builder.getAffixChance());
+        assertEquals(0.0, builder.getCorruptionChance());
         assertEquals(1, builder.getMaxAffixes());
 
-        builder.affixes(0.25, 3);
-        assertEquals(0.25, builder.getAffixChance(), 1e-6);
+        builder.corruptionChance(0.25, 3);
+        assertEquals(0.25, builder.getCorruptionChance(), 1e-6);
         assertEquals(3, builder.getMaxAffixes());
 
-        builder.affixes(0.10);
-        assertEquals(0.10, builder.getAffixChance(), 1e-6);
+        builder.corruptionChance(0.10);
+        assertEquals(0.10, builder.getCorruptionChance(), 1e-6);
         assertEquals(1, builder.getMaxAffixes());
 
-        assertThrows(IllegalArgumentException.class, () -> builder.affixes(-0.1));
-        assertThrows(IllegalArgumentException.class, () -> builder.affixes(1.1));
+        assertThrows(IllegalArgumentException.class, () -> builder.corruptionChance(-0.1));
+        assertThrows(IllegalArgumentException.class, () -> builder.corruptionChance(1.1));
     }
 
     @Test

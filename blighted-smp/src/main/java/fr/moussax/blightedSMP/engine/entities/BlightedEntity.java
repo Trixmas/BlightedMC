@@ -1,10 +1,10 @@
 package fr.moussax.blightedSMP.engine.entities;
 
+import fr.moussax.bedrock.ui.bossbar.Bossbar;
+import fr.moussax.bedrock.ui.bossbar.BossbarSection;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachments;
-import fr.moussax.bedrock.ui.bossbar.Bossbar;
-import fr.moussax.bedrock.ui.bossbar.BossbarSection;
 import fr.moussax.blightedSMP.engine.entities.components.EntityComponent;
 import fr.moussax.blightedSMP.engine.entities.components.EntityComponentManager;
 import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
@@ -38,16 +38,10 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.util.Vector;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collection;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
@@ -89,7 +83,7 @@ public abstract class BlightedEntity {
     @Nullable
     private String bossBarSectionId;
     @Getter
-    private EntityDefenses defenses = EntityDefenses.fromClass(getClass());
+    private final EntityDefenses defenses = EntityDefenses.fromClass(getClass());
 
     @Getter
     protected String entityId;
@@ -124,6 +118,11 @@ public abstract class BlightedEntity {
     private boolean runtimeInitialized = false;
     private long lastDamageTick = -1;
     private @Nullable UUID lastDamagerId;
+
+    /**
+     * Interval, in server ticks, between component updates on a bound entity.
+     */
+    public static final int COMPONENT_TICK_INTERVAL = 5;
 
     public static final int DEFAULT_MAX_HEALTH = 20;
     public static final int DEFAULT_DAMAGE = 2;
@@ -189,7 +188,9 @@ public abstract class BlightedEntity {
             entity.addScoreboardTag(FAST_PASS_TAG);
         }
 
-        attributes.rehydrate(existing, maxHealth, damage, defense, isBoss);
+        var savedHealth = existing.getHealth();
+        var persisted = persistedAttributes(existing);
+        attributes.rehydrate(existing, maxHealth, damage, defense, isBoss, persisted);
         onConfigureAI(existing);
 
         if (isBoss) {
@@ -199,6 +200,7 @@ public abstract class BlightedEntity {
 
         componentManager.init(existing);
         onRehydrate(existing);
+        if (!persisted.isEmpty()) attributes.setHealth(existing, savedHealth, maxHealth);
 
         if (!runtimeInitialized) {
             initRuntime();
@@ -213,8 +215,8 @@ public abstract class BlightedEntity {
      */
     public void kill() {
         if (!isAlive()) return;
-        cleanup();
         entity.setHealth(0);
+        if (EntityManager.getDirectBlightedEntity(entity.getUniqueId()) == this) cleanup();
     }
 
     /**
@@ -222,14 +224,19 @@ public abstract class BlightedEntity {
      * and unregisters the entity from the framework.
      */
     public void cleanup() {
-        Location currentLocation = entity != null ? entity.getLocation() : null;
-        componentManager.onDeath(this, currentLocation);
-
         removeBossBar();
         attachmentManager.removeAll();
         componentManager.destroy(entity);
         phaseManager.cancelAllTasks();
         EntityManager.unregisterEntity(entity);
+    }
+
+    /**
+     * Notifies components of a real death before releasing their runtime state.
+     */
+    public final void cleanupAfterDeath(Location location) {
+        componentManager.onDeath(this, location);
+        cleanup();
     }
 
     /**
@@ -268,6 +275,13 @@ public abstract class BlightedEntity {
      * @param spawned bound entity
      */
     protected void onConfigureAI(LivingEntity spawned) {
+    }
+
+    /**
+     * Identifies saved attribute bases to retain when restoring this entity's runtime state.
+     */
+    protected Set<Attribute> persistedAttributes(LivingEntity existing) {
+        return Set.of();
     }
 
     /**
@@ -1299,11 +1313,13 @@ public abstract class BlightedEntity {
         }
         onDefineBehavior();
 
-        addCoreAbility(5L, 5L, () -> componentManager.tick(this));
+        addCoreAbility(COMPONENT_TICK_INTERVAL, COMPONENT_TICK_INTERVAL, () -> {
+            if (isAlive()) componentManager.tick(this);
+        });
 
         runtimeInitialized = true;
         phaseManager.scheduleAllCoreTasks();
-        phaseManager.evaluatePhases(maxHealth);
+        phaseManager.evaluatePhases(entity.getHealth());
     }
 
     private void configureEquipment() {

@@ -4,6 +4,7 @@ import fr.moussax.bedrock.commands.CommandRegistrar;
 import fr.moussax.bedrock.commands.TabSuggestionRegistry;
 import fr.moussax.blightedSMP.commands.impl.*;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
+import fr.moussax.blightedSMP.engine.entities.components.SoulCorruptionRegistry;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
@@ -85,6 +86,8 @@ public final class CommandsRegistry {
                 .map(BlightedEntity::getEntityId)
                 .toList()
         );
+
+        suggestions.register("$corruption_affixes", SoulCorruptionRegistry::getAffixIds);
 
         return suggestions;
     }

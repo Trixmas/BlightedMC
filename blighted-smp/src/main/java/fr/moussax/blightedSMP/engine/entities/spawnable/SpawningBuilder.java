@@ -24,7 +24,7 @@ public final class SpawningBuilder {
 
     private double probability = DEFAULT_PROBABILITY;
     private SpawnMode mode = DEFAULT_MODE;
-    private double affixChance = 0.0;
+    private double corruptionChance = 0.0;
     private int maxAffixes = 1;
     private final List<SpawnCondition> conditions = new ArrayList<>();
 
@@ -54,29 +54,29 @@ public final class SpawningBuilder {
     }
 
     /**
-     * Sets elite affix roll chance and maximum rollable affixes.
+     * Sets Soul Corruption chance and maximum rollable affixes.
      *
      * @param chance     probability in [0.0, 1.0]
      * @param maxAffixes maximum affixes
      * @return this builder
      */
-    public SpawningBuilder affixes(double chance, int maxAffixes) {
-        if (chance < 0.0 || chance > 1.0) {
-            throw new IllegalArgumentException("affixChance must be in [0.0, 1.0], got: " + chance);
+    public SpawningBuilder corruptionChance(double chance, int maxAffixes) {
+        if (!(chance >= 0.0 && chance <= 1.0)) {
+            throw new IllegalArgumentException("corruptionChance must be in [0.0, 1.0], got: " + chance);
         }
-        this.affixChance = chance;
+        this.corruptionChance = chance;
         this.maxAffixes = Math.max(1, maxAffixes);
         return this;
     }
 
     /**
-     * Sets elite affix roll chance with up to 1 rolled affix.
+     * Sets Soul Corruption chance with up to 1 rolled affix.
      *
      * @param chance probability in [0.0, 1.0]
      * @return this builder
      */
-    public SpawningBuilder affixes(double chance) {
-        return affixes(chance, 1);
+    public SpawningBuilder corruptionChance(double chance) {
+        return corruptionChance(chance, 1);
     }
 
     /**

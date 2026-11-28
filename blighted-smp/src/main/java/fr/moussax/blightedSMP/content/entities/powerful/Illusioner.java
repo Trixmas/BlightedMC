@@ -1,6 +1,5 @@
 package fr.moussax.blightedSMP.content.entities.powerful;
 
-import fr.moussax.blightedSMP.engine.entities.components.impl.ShieldComponent;
 import fr.moussax.blightedSMP.engine.entities.rituals.AncientCreature;
 import fr.moussax.blightedSMP.engine.items.ItemRarity;
 import fr.moussax.blightedSMP.engine.loot.results.ItemResult;
@@ -35,14 +34,5 @@ public class Illusioner extends AncientCreature {
                         0.07
                 )
         );
-    }
-
-    @Override
-    protected void onDefineBehavior() {
-        super.onDefineBehavior();
-
-        if (getComponent("BLIGHTED_SHIELD") == null) {
-            addComponent(new ShieldComponent(120));
-        }
     }
 }

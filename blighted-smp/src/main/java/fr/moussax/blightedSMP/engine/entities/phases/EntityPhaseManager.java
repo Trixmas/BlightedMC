@@ -2,6 +2,7 @@ package fr.moussax.blightedSMP.engine.entities.phases;
 
 import fr.moussax.bedrock.utils.debug.Log;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
+import org.bukkit.attribute.Attribute;
 import org.jspecify.annotations.NonNull;
 
 import java.util.*;
@@ -53,8 +54,10 @@ public final class EntityPhaseManager {
             return;
         }
 
-        double maxHealth = Math.max(1, owner.getMaxHealth());
-        double healthPercentage = currentHealth / maxHealth;
+        var entity = owner.getEntity();
+        var maximum = entity == null ? null : entity.getAttribute(Attribute.MAX_HEALTH);
+        var maxHealth = Math.max(1.0, maximum == null ? owner.getMaxHealth() : maximum.getValue());
+        var healthPercentage = Math.min(1.0, currentHealth / maxHealth);
 
         while (!phaseThresholds.isEmpty() && healthPercentage <= phaseThresholds.firstKey()) {
             Map.Entry<Double, Runnable> entry = phaseThresholds.pollFirstEntry();
