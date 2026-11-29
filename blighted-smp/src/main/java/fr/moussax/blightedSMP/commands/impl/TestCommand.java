@@ -1,7 +1,6 @@
 package fr.moussax.blightedSMP.commands.impl;
 
 import fr.moussax.bedrock.commands.CommandArgument;
-import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.commands.AdminCommand;
 import fr.moussax.blightedSMP.content.entities.CorruptionDummy;
@@ -10,43 +9,87 @@ import fr.moussax.blightedSMP.engine.player.cinematic.FirstJoinCinematic;
 import org.bukkit.command.Command;
 import org.bukkit.entity.Player;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.BiPredicate;
 
-/**
- * Administrative testing command providing test suites and debug routines
- * such as the Blight Infusion cinematic.
- */
+import static fr.moussax.bedrock.text.Messenger.inform;
+import static fr.moussax.bedrock.text.Messenger.warn;
+
 @CommandArgument(position = 0, suggestions = {"cinematic", "corruption"})
 @CommandArgument(position = 1, path = {"cinematic"}, suggestions = {"$players"})
 @CommandArgument(position = 1, path = {"corruption"}, suggestions = {"$corruption_affixes"})
+@CommandArgument(position = 2, path = {"corruption"}, suggestions = {"1", "2", "3"})
 public final class TestCommand extends AdminCommand {
 
-    private static final String USAGE = "Usage: /test cinematic [player], or /test corruption <affix> [tier]";
     private static final String CORRUPTION_PREFIX = "CORRUPTION_";
+
+    private record TestRoutine(String syntax, BiPredicate<Player, String[]> handler) {
+    }
+
+    private final Map<String, TestRoutine> routines = createRoutines();
+
+    private Map<String, TestRoutine> createRoutines() {
+        var registered = new LinkedHashMap<String, TestRoutine>();
+        registered.put("cinematic", new TestRoutine("/test cinematic [player]", this::runCinematic));
+        registered.put("corruption", new TestRoutine("/test corruption <affix> [tier]", this::runCorruption));
+        return Map.copyOf(registered);
+    }
 
     @Override
     protected boolean executeAdmin(Player player, Command command, String label, String[] args) {
         if (args.length == 0) {
-            Messenger.warn(player, USAGE);
-            return true;
+            sendHelpMenu(player);
+            return false;
         }
 
-        String action = args[0].toLowerCase(Locale.ROOT);
+        var action = args[0].toLowerCase(Locale.ROOT);
+        var routine = routines.get(action);
+        if (routine == null) {
+            warn(player, "Unknown test action §4" + args[0] + "§c.");
+            sendUsage(player);
+            return false;
+        }
 
-        return switch (action) {
-            case "cinematic" -> handleCinematic(player, args);
-            case "corruption" -> spawnCorruptionDummy(player, args);
-            default -> {
-                Messenger.warn(player, "Unknown test action '%s'. %s".formatted(args[0], USAGE));
-                yield true;
-            }
-        };
+        return routine.handler().test(player, args);
     }
 
-    private boolean spawnCorruptionDummy(Player player, String[] arguments) {
+    private void sendUsage(Player player) {
+        var syntaxes = routines.values().stream()
+                .map(TestRoutine::syntax)
+                .toList();
+        warn(player, "Usage: " + String.join(" | ", syntaxes));
+    }
+
+    private boolean runCinematic(Player sender, String[] arguments) {
+        if (arguments.length > 2) {
+            warn(sender, "Usage: /test cinematic [player]");
+            return false;
+        }
+
+        var target = sender;
+        if (arguments.length == 2) {
+            target = requireTarget(sender, arguments[1]);
+            if (target == null) return false;
+        }
+
+        if (FirstJoinCinematic.isCinematicActive(target)) {
+            var subject = target.equals(sender) ? "you" : "§4" + target.getName();
+            warn(sender, "The cinematic is already playing for " + subject + "§c.");
+            return false;
+        }
+
+        var destination = target.equals(sender) ? "" : " for §f" + target.getName() + "§e";
+        inform(sender, "§eStarting the Blight Infusion cinematic test" + destination + "...");
+        new FirstJoinCinematic(BlightedSMP.getInstance(), target).start();
+        return true;
+    }
+
+    private boolean runCorruption(Player sender, String[] arguments) {
         if (arguments.length < 2 || arguments.length > 3) {
-            Messenger.warn(player, "Usage: /test corruption <affix> [tier]");
-            return true;
+            warn(sender, "Usage: /test corruption <affix> [tier]");
+            return false;
         }
 
         var tier = 1;
@@ -58,49 +101,34 @@ public final class TestCommand extends AdminCommand {
                 default -> 0;
             };
             if (tier == 0) {
-                Messenger.warn(player, "Choose a corruption tier from 1 to 3.");
-                return true;
+                warn(sender, "Choose a corruption tier from §41 §cto §43§c.");
+                return false;
             }
         }
 
         var affixId = arguments[1].toUpperCase(Locale.ROOT);
-        if (!affixId.startsWith(CORRUPTION_PREFIX)) affixId = CORRUPTION_PREFIX + affixId;
+        if (!affixId.startsWith(CORRUPTION_PREFIX)) {
+            affixId = CORRUPTION_PREFIX + affixId;
+        }
 
         var affix = SoulCorruptionRegistry.createAffix(affixId, tier);
         if (affix == null) {
-            Messenger.warn(player, "Unknown corruption affix '%s'. Use Tab to see the available affixes."
-                    .formatted(arguments[1]));
-            return true;
+            warn(sender, "Unknown corruption affix §4" + arguments[1] + "§c. Use Tab to see available affixes.");
+            return false;
         }
 
-        new CorruptionDummy().spawnWithAffix(player.getLocation(), affix);
-        Messenger.inform(player, "Spawned a Soul Corruption Dummy with %s at tier %d."
-                .formatted(affixId.substring(CORRUPTION_PREFIX.length()), affix.getTier()));
+        new CorruptionDummy().spawnWithAffix(sender.getLocation(), affix);
+        var displayName = affixId.substring(CORRUPTION_PREFIX.length());
+        inform(sender, "§eSpawned a Soul Corruption Dummy with §d" + displayName + " §eat tier §3" + affix.getTier() + "§e.");
         return true;
     }
 
-    private boolean handleCinematic(Player player, String[] args) {
-        Player target = player;
-        if (args.length > 1) {
-            target = requireTarget(player, args[1]);
-            if (target == null) {
-                return true;
-            }
-        }
-
-        if (FirstJoinCinematic.isCinematicActive(target)) {
-            Messenger.warn(player, "The cinematic is already playing for " + (target.equals(player) ? "you." : target.getName() + "."));
-            return true;
-        }
-
-        if (target.equals(player)) {
-            Messenger.inform(player, "§7Starting the Blight Infusion cinematic test...");
-        } else {
-            Messenger.inform(player, "§7Starting the Blight Infusion cinematic test for §f" + target.getName() + "§7...");
-        }
-
-        new FirstJoinCinematic(BlightedSMP.getInstance(), target).start();
-        return true;
+    private void sendHelpMenu(Player player) {
+        player.sendMessage(" ");
+        player.sendMessage("    §b§lTEST ROUTINES§f | §7Subcommands");
+        player.sendMessage(" ");
+        player.sendMessage("§7  • §b/§ftest cinematic §b[§fplayer§b] §f§l» §7Blight Cinematic.");
+        player.sendMessage("§7  • §b/§ftest corruption §b<§faffix§b> §b[§ftier§b] §f§l» §7Corruption Dummy.");
+        player.sendMessage(" ");
     }
 }
-

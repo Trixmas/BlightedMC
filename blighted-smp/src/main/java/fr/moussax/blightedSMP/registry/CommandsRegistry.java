@@ -55,6 +55,8 @@ public final class CommandsRegistry {
         registrar.register("scan", new ScanEntitiesCommand());
         registrar.register("loop", new LoopCommand());
         registrar.register("test", new TestCommand());
+        registrar.register("kit", new KitCommand());
+        registrar.register("combattest", new CombatTestCommand());
     }
 
     private static TabSuggestionRegistry createSuggestionRegistry() {
@@ -80,7 +82,6 @@ public final class CommandsRegistry {
         );
 
         suggestions.register("$corruption_affixes", SoulCorruptionRegistry::getAffixIds);
-
         return suggestions;
     }
 }

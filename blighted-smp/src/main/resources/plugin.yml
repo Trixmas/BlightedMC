@@ -43,8 +43,15 @@ commands:
   butcher:
   speed:
   fly:
+  combattest:
+    description: Toggle combat test mode
+    aliases:
+      - ct
+      - combat
   scan:
     description: Scan for nearby active Blighted creatures with quick teleport
     aliases:
       - scanmob
       - mobscan
+  kit:
+    description: Give yourself a BlightedMC kit
