@@ -41,6 +41,8 @@ commands:
       - nv
   god:
   butcher:
+    description: Remove loaded non-player living entities in a radius or in the current world
+    usage: /<command> <radius|all>
   speed:
   fly:
   combattest:
