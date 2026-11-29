@@ -74,7 +74,7 @@ public class KnightsSlamAbility implements ItemAbility<PlayerInteractEvent> {
             }
 
             if (enemies > 0) {
-                player.getPlayer().sendMessage("§5 ■ §dYour §5Knight's Slam §dability hit §c" + enemies + "§d enem" + (enemies > 1 ? "ies" : "y") + " for §c" + abilityDamage + " §ddamage!");
+                player.getPlayer().sendMessage("§5■ §dYour §5Knight's Slam §dability hit §c" + enemies + "§d enem" + (enemies > 1 ? "ies" : "y") + " for §c" + abilityDamage + " §ddamage!");
             }
 
             this.runTaskLater(BlightedSMP.getInstance(), 100);

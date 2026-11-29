@@ -68,7 +68,7 @@ public enum DamageType implements EntityImmunity {
 
         @Override
         public String getImmunityMessage() {
-            return "§c A mystical force prevented your mace from dealing damage.";
+            return "§cA mystical force prevented your mace from dealing damage.";
         }
     },
 

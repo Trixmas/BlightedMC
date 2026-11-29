@@ -56,11 +56,11 @@ public final class ModerationListener implements Listener {
             PunishmentData mute = punishmentManager.getActivePunishment(player.getUniqueId(), PunishmentData.PunishmentType.MUTE);
             if (mute != null) {
                 if (mute.isPermanent()) {
-                    player.sendMessage(" §c⌚ §cYou are muted §cfor §b" + mute.reason() + "§c.");
+                    player.sendMessage("§c⌚ §cYou are muted §cfor §b" + mute.reason() + "§c.");
                 } else {
                     long remainingSeconds = Math.max(1, (mute.expiresAt() - System.currentTimeMillis()) / 1000L);
                     String durationText = DurationParser.formatShortDuration(remainingSeconds);
-                    player.sendMessage(" §c⌚ §cYou are muted for §d" + durationText + " §cfor §b" + mute.reason() + "§c.");
+                    player.sendMessage("§c⌚ §cYou are muted for §d" + durationText + " §cfor §b" + mute.reason() + "§c.");
                 }
             }
             return;
@@ -68,7 +68,7 @@ public final class ModerationListener implements Listener {
 
         if (moderationManager.isModerator(player) && moderationManager.getChatChannel(player) == ModerationManager.ChatChannel.STAFF) {
             event.setCancelled(true);
-            String formatted = " §d§lSTAFF! §9" + player.getName() + "§f§l » §b" + event.getMessage();
+            String formatted = "§d§lSTAFF! §9" + player.getName() + "§f§l » §b" + event.getMessage();
             moderationManager.broadcastToModerators(formatted);
             return;
         }
@@ -76,7 +76,7 @@ public final class ModerationListener implements Listener {
         int remainingSlowmodeSeconds = moderationManager.getRemainingSlowmodeCooldown(player);
         if (remainingSlowmodeSeconds > 0) {
             event.setCancelled(true);
-            player.sendMessage(" §c⌚ §cPlease wait §d" + remainingSlowmodeSeconds + "s §cbefore chatting again.");
+            player.sendMessage("§c⌚ §cPlease wait §d" + remainingSlowmodeSeconds + "s §cbefore chatting again.");
             return;
         }
 
@@ -84,7 +84,7 @@ public final class ModerationListener implements Listener {
         if (message.startsWith("!!") && moderationManager.isModerator(player)) {
             event.setCancelled(true);
             String moderatorMessage = message.substring(2).trim();
-            String formatted = " §d§lSTAFF! §9" + player.getName() + "§f§l » §b" + moderatorMessage;
+            String formatted = "§d§lSTAFF! §9" + player.getName() + "§f§l » §b" + moderatorMessage;
             moderationManager.broadcastToModerators(formatted);
             return;
         }
@@ -159,7 +159,7 @@ public final class ModerationListener implements Listener {
 
         Material tool = player.getInventory().getItemInMainHand().getType();
         if (tool != Material.CHEST && tool != Material.PACKED_ICE && tool != Material.ENCHANTED_BOOK && !alreadyTargeted) {
-            InteractiveMessage.text(" §eTargeting §d" + target.getName() + " §ewith §fModeration HUD§e. ")
+            InteractiveMessage.text("§eTargeting §d" + target.getName() + " §ewith §fModeration HUD§e. ")
                     .hoverAndExecute("§3[INFO]", "§fClick to view information about §d" + target.getName() + "§f.", "/userinfo " + target.getName())
                     .send(player);
         }
@@ -174,7 +174,7 @@ public final class ModerationListener implements Listener {
             if (isVanished) {
                 event.setJoinMessage(null);
             }
-            String notification = " §d§lSTAFF! §9" + joiningPlayer.getName() + " §econnected."
+            String notification = "§d§lSTAFF! §9" + joiningPlayer.getName() + " §econnected."
                     + (isVanished ? " §7(Vanished)" : "");
             moderationManager.broadcastToModerators(notification);
             return;
@@ -219,7 +219,7 @@ public final class ModerationListener implements Listener {
             if (isVanished) {
                 event.setQuitMessage(null);
             }
-            String notification = " §d§lSTAFF! §9" + quittingPlayer.getName() + " §edisconnected."
+            String notification = "§d§lSTAFF! §9" + quittingPlayer.getName() + " §edisconnected."
                     + (isVanished ? " §7(Vanished)" : "");
             moderationManager.broadcastToModerators(notification);
         }
@@ -229,7 +229,7 @@ public final class ModerationListener implements Listener {
             String reason = "Disconnecting while frozen by a moderator";
             punishmentManager.addBan(quittingPlayer, null, reason, null);
 
-            String notification = " §6§lALERT! §d" + quittingPlayer.getName() + "§e was automatically banned for §fdisconnecting §ewhile being frozen by a moderator.";
+            String notification = "§6§lALERT! §d" + quittingPlayer.getName() + "§e was automatically banned for §fdisconnecting §ewhile being frozen by a moderator.";
             moderationManager.broadcastToModerators(notification);
         }
 
@@ -289,7 +289,7 @@ public final class ModerationListener implements Listener {
         String commandLabel = parts[0].toLowerCase(Locale.ROOT);
         if (Set.of("msg", "tell", "w", "whisper", "pm", "r", "reply", "me").contains(commandLabel)) {
             event.setCancelled(true);
-            player.sendMessage(" §c⌚ §cYou are muted and cannot send private messages.");
+            player.sendMessage("§c⌚ §cYou are muted and cannot send private messages.");
         }
     }
 
@@ -513,7 +513,7 @@ public final class ModerationListener implements Listener {
         moderator.teleport(target.getLocation());
         moderationManager.getModerator(moderator).setTargetPlayer(target);
 
-        InteractiveMessage.text(" §eRandomly teleported to §d" + target.getName())
+        InteractiveMessage.text("§eRandomly teleported to §d" + target.getName())
                 .hoverAndExecute("§7∙ §3[Info]", "§fClick to view information about §d" + target.getName() + "§f.", "/userinfo " + target.getName())
                 .send(moderator);
     }

@@ -26,7 +26,7 @@ public final class PlayerListener implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         BlightedPlayer.get(event.getPlayer());
-        event.setJoinMessage(" §f" + event.getPlayer().getName() + " §7joined the SMP.");
+        event.setJoinMessage("§f" + event.getPlayer().getName() + " §7joined the SMP.");
 
         if (!player.isDead()) restorePendingItems(player);
 
@@ -46,7 +46,7 @@ public final class PlayerListener implements Listener {
             blighted.saveData();
             BlightedPlayer.removePlayer(player);
         }
-        event.setQuitMessage(" §f" + player.getName() + " §7left the SMP.");
+        event.setQuitMessage("§f" + player.getName() + " §7left the SMP.");
     }
 
     @EventHandler

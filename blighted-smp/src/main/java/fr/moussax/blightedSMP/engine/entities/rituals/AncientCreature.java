@@ -259,7 +259,7 @@ public abstract class AncientCreature extends BlightedEntity {
 
         Location location = entity.getLocation().clone();
 
-        Bukkit.broadcastMessage("§5 ☤ §f" + summonerName + " §dfailed to defeat the §4" + name + "§d on time! The Ancient Creature returned to the forbidden realm.");
+        Bukkit.broadcastMessage("§5☤ §f" + summonerName + " §dfailed to defeat the §4" + name + "§d on time! The Ancient Creature returned to the forbidden realm.");
         BlightedSounds.ANCIENT_MOB_COLLAPSE.play(location);
 
         entity.setAI(false);

@@ -169,14 +169,14 @@ public final class ModerationManager {
 
     public void handleSanctionNotification(CommandSender moderator, String targetName, String actionDescription) {
         if (moderator instanceof Player executingPlayer) {
-            InteractiveMessage.text(" §eSanction applied to §d" + targetName + "§7∙ ")
+            InteractiveMessage.text("§eSanction applied to §d" + targetName + "§7∙ ")
                     .hoverAndExecute("§3[View Details]", "§fClick to view sanctions for §d" + targetName + "§f.", "/sanctions " + targetName)
                     .send(executingPlayer);
         } else {
-            moderator.sendMessage(" §eSanction applied to §d" + targetName + ".");
+            moderator.sendMessage("§eSanction applied to §d" + targetName + ".");
         }
 
-        InteractiveMessage staffMessage = InteractiveMessage.text(" §d§lSTAFF! §9" + moderator.getName() + " §e" + actionDescription + " §d" + targetName + "§7∙ ")
+        InteractiveMessage staffMessage = InteractiveMessage.text("§d§lSTAFF! §9" + moderator.getName() + " §e" + actionDescription + " §d" + targetName + "§7∙ ")
                 .hoverAndExecute("§3[View Details]", "§fClick to view sanctions for §d" + targetName + "§f.", "/sanctions " + targetName);
 
         broadcastToModeratorsExcept(moderator, staffMessage);
@@ -245,7 +245,7 @@ public final class ModerationManager {
     }
 
     public void broadcastSpyMessage(String senderName, String recipientName, String content) {
-        String formatted = " §6§lSPY! §f" + senderName + " §d➟ §f" + recipientName + " §7§l» §d" + content;
+        String formatted = "§6§lSPY! §f" + senderName + " §d➟ §f" + recipientName + " §7§l» §d" + content;
         Bukkit.getOnlinePlayers().stream()
                 .filter(this::isModerator)
                 .filter(this::isMessageInspectEnabled)

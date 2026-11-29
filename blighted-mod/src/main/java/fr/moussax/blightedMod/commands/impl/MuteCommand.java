@@ -64,9 +64,9 @@ public final class MuteCommand extends ModerationCommand {
         getModerationManager().handleSanctionNotification(moderator, targetIdentity.name(), "muted");
         if (onlineTarget != null && onlineTarget.isOnline()) {
             if (expiresAt != null) {
-                onlineTarget.sendMessage(" §c⌚ §cYou are muted for §d" + arguments[1] + " §cfor §b" + reason + "§c.");
+                onlineTarget.sendMessage("§c⌚ §cYou are muted for §d" + arguments[1] + " §cfor §b" + reason + "§c.");
             } else {
-                onlineTarget.sendMessage(" §c⌚ §cYou are muted §cfor §b" + reason + "§c.");
+                onlineTarget.sendMessage("§c⌚ §cYou are muted §cfor §b" + reason + "§c.");
             }
         }
 
@@ -93,12 +93,12 @@ public final class MuteCommand extends ModerationCommand {
 
         getPunishmentManager().removePunishment(targetIdentity.uniqueId(), PunishmentData.PunishmentType.MUTE);
 
-        String notification = " §d§lSTAFF! §9" + moderator.getName() + "§e unmuted §d" + targetIdentity.name() + "§e.";
+        String notification = "§d§lSTAFF! §9" + moderator.getName() + "§e unmuted §d" + targetIdentity.name() + "§e.";
         getModerationManager().broadcastToModerators(notification);
 
         Player onlineTarget = Bukkit.getPlayerExact(targetName);
         if (onlineTarget != null && onlineTarget.isOnline()) {
-            onlineTarget.sendMessage(" §a⚑ §7You are no longer muted.");
+            onlineTarget.sendMessage("§a⚑ §7You are no longer muted.");
         }
         return true;
     }

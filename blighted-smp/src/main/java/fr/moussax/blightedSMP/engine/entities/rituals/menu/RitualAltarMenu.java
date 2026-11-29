@@ -292,7 +292,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         consumeIngredients(player);
         close();
 
-        Bukkit.broadcastMessage("§5 ☤ §f" + player.getName() + " §dhas started an §5Ancient Ritual§d!");
+        Bukkit.broadcastMessage("§5☤ §f" + player.getName() + " §dhas started an §5Ancient Ritual§d!");
 
         Location spawnLocation = player.getLocation().add(player.getLocation().getDirection().setY(0).normalize().multiply(3));
         spawnLocation.setY(player.getLocation().getY());
@@ -307,7 +307,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
             return;
         }
 
-        Bukkit.broadcastMessage("§5 ☤ §dThe §4" + ritual.getSummonedCreature().getName() + " §dhas been summoned by §f" + player.getName() + "§d.");
+        Bukkit.broadcastMessage("§5☤ §dThe §4" + ritual.getSummonedCreature().getName() + " §dhas been summoned by §f" + player.getName() + "§d.");
 
         AncientCreature creature = ritual.getSummonedCreature().createInstance();
         creature.summoner(player);

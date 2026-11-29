@@ -31,15 +31,15 @@ public final class FreezeCommand extends ModerationCommand {
 
         if (isNowFrozen) {
             target.setFreezeTicks(target.getMaxFreezeTicks());
-            moderator.sendMessage("§b ❄ §eYou froze §d" + target.getName() + "§e.");
+            moderator.sendMessage("§b❄ §eYou froze §d" + target.getName() + "§e.");
             target.sendMessage("");
-            target.sendMessage("§b ❄ §b§lYOU HAVE BEEN FROZEN BY A MODERATOR!");
-            target.sendMessage("§c ⚠ Do not log out or you will be permanently banned.");
+            target.sendMessage("§b❄ §b§lYOU HAVE BEEN FROZEN BY A MODERATOR!");
+            target.sendMessage("§c⚠ Do not log out or you will be permanently banned.");
             target.sendMessage("");
         } else {
             target.setFreezeTicks(0);
-            moderator.sendMessage("§b ❄ §eYou unfroze §d" + target.getName() + "§e.");
-            target.sendMessage("§b ❄ §7You have been unfrozen, you can move again.");
+            moderator.sendMessage("§b❄ §eYou unfroze §d" + target.getName() + "§e.");
+            target.sendMessage("§b❄ §7You have been unfrozen, you can move again.");
         }
 
         return true;

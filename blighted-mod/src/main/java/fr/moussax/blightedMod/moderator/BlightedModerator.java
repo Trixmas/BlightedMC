@@ -64,7 +64,7 @@ public final class BlightedModerator {
         giveModerationTools();
         this.isInModerationMode = true;
 
-        player.sendMessage(" §dModeration Mode §etoggled §aON§e.");
+        player.sendMessage("§dModeration Mode §etoggled §aON§e.");
     }
 
     public void onDisable() {
@@ -77,7 +77,7 @@ public final class BlightedModerator {
         setVanished(false, false);
         this.isInModerationMode = false;
 
-        player.sendMessage(" §dModeration Mode §etoggled §cOFF§e.");
+        player.sendMessage("§dModeration Mode §etoggled §cOFF§e.");
     }
 
     private void saveState() {
@@ -154,12 +154,12 @@ public final class BlightedModerator {
         if (vanished) {
             hideFromNonModerators(instance);
             if (notifyPlayer) {
-                player.sendMessage(" §dVanish §etoggled §aON§e.");
+                player.sendMessage("§dVanish §etoggled §aON§e.");
             }
         } else {
             showToAllPlayers(instance);
             if (notifyPlayer) {
-                player.sendMessage(" §dVanish §etoggled §cOFF§e.");
+                player.sendMessage("§dVanish §etoggled §cOFF§e.");
             }
         }
         updateVanishTool();
