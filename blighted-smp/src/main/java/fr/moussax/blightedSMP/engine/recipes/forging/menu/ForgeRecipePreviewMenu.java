@@ -218,45 +218,19 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
                 Messenger.warn(clickingPlayer, "You're missing some ingredients or insufficient fuel to Hyperforge this item!");
                 return;
             }
-            PluginContext.delay(() -> executeHyperforge(clickingPlayer, blightedPlayer, requirements, fuelCost), 1L);
+            PluginContext.delay(() -> executeHyperforge(clickingPlayer), 1L);
         }).withoutSound();
     }
 
-    private void executeHyperforge(Player player, BlightedPlayer blightedPlayer, Map<String, IngredientInfo> requirements, int fuelCost) {
-        if (blightedPlayer == null) return;
-
-        Map<String, Integer> inventoryCounts = RecipePreviewManager.countInventoryItems(player, requirements.keySet());
-        boolean verifiedIngredients = requirements.entrySet().stream()
-                .allMatch(entry -> inventoryCounts.getOrDefault(entry.getKey(), 0) >= entry.getValue().amount);
-        boolean verifiedFuel = blightedPlayer.getForgeFuel() >= fuelCost;
-
-        if (!verifiedIngredients || !verifiedFuel) {
-            Messenger.warn(player, "You're missing some ingredients or insufficient fuel to Hyperforge this item!");
-            refresh(player);
-            return;
+    private void executeHyperforge(Player player) {
+        if (getPlayer() != player) return;
+        var blightedPlayer = BlightedPlayer.get(player);
+        if (blightedPlayer != null && recipe.forge(blightedPlayer)) {
+            BlightedSounds.FORGE_ITEM.play(player.getLocation());
+        } else {
+            Messenger.warn(player, "Could not Hyperforge this item. Check your ingredients, fuel, and inventory space.");
         }
-
-        for (IngredientInfo info : requirements.values()) {
-            RecipeIngredient consumeObject = info.ingredient.isCustom()
-                    ? RecipeIngredient.of(Objects.requireNonNull(info.ingredient.getItem()), info.amount)
-                    : RecipeIngredient.of(Objects.requireNonNull(info.ingredient.getMaterial()), info.amount);
-            Utilities.consumeItemsFromInventory(player, consumeObject);
-        }
-
-        blightedPlayer.removeForgeFuel(fuelCost);
-        blightedPlayer.saveData();
-
-        ItemStack result = recipe.getForgedItem().toItemStack().clone();
-        int amount = Math.max(1, recipe.getForgedAmount());
-        result.setAmount(amount);
-
-        HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(result);
-        for (ItemStack drop : leftover.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), drop);
-        }
-
-        BlightedSounds.FORGE_ITEM.play(player.getLocation());
-        refresh(player);
+        if (player.getOpenInventory().getTopInventory().getHolder() == this) refresh(player);
     }
 
     private Map<String, IngredientInfo> aggregateForgeIngredients(ForgeRecipe recipe) {

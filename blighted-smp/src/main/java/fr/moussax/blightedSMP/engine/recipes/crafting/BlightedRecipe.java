@@ -1,10 +1,12 @@
 package fr.moussax.blightedSMP.engine.recipes.crafting;
 
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
+import fr.moussax.blightedSMP.engine.recipes.InventoryIngredients;
 import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.recipes.crafting.registry.RecipeRegistry;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -38,6 +40,20 @@ public sealed abstract class BlightedRecipe permits BlightedShapedRecipe, Blight
      * @return assembled result item
      */
     public abstract ItemStack assemble(List<ItemStack> craftingGrid);
+
+    /**
+     * Crafts once from the player's current inventory on the server thread.
+     * Returns false if the inputs or result delivery are unavailable.
+     */
+    public final boolean craftFromInventory(Player player) {
+        var ingredients = switch (this) {
+            case BlightedShapedRecipe shaped -> shaped.getRecipe();
+            case BlightedShapelessRecipe shapeless -> shapeless.getIngredients();
+        };
+        return InventoryIngredients.plan(player, ingredients)
+                .map(plan -> plan.exchange(assemble(plan.inputs())))
+                .orElse(false);
+    }
 
     /**
      * Registers this recipe in the central {@link RecipeRegistry}.

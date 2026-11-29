@@ -176,41 +176,18 @@ public final class CraftingRecipePreviewMenu extends Menu implements TickableMen
                 Messenger.warn(clickingPlayer, "You're missing some ingredients to Quickcraft this item!");
                 return;
             }
-            PluginContext.delay(() -> executeQuickcraft(clickingPlayer, requirements), 1L);
+            PluginContext.delay(() -> executeQuickcraft(clickingPlayer), 1L);
         }).withoutSound();
     }
 
-    private void executeQuickcraft(Player player, Map<String, IngredientInfo> requirements) {
-        Map<String, Integer> inventoryCounts = RecipePreviewManager.countInventoryItems(player, requirements.keySet());
-        boolean verified = requirements.entrySet().stream()
-                .allMatch(entry -> inventoryCounts.getOrDefault(entry.getKey(), 0) >= entry.getValue().amount);
-
-        if (!verified) {
-            Messenger.warn(player, "You're missing some ingredients to Quickcraft this item!");
-            refresh(player);
-            return;
+    private void executeQuickcraft(Player player) {
+        if (getPlayer() != player) return;
+        if (recipe.craftFromInventory(player)) {
+            player.playSound(player.getLocation(), Sound.BLOCK_SMITHING_TABLE_USE, 1f, 1f);
+        } else {
+            Messenger.warn(player, "Could not Quickcraft this item. Check your ingredients and inventory space.");
         }
-
-        for (IngredientInfo info : requirements.values()) {
-            RecipeIngredient consumeObject = info.ingredient.isCustom()
-                    ? RecipeIngredient.of(Objects.requireNonNull(info.ingredient.getItem()), info.amount)
-                    : RecipeIngredient.of(Objects.requireNonNull(info.ingredient.getMaterial()), info.amount);
-            Utilities.consumeItemsFromInventory(player, consumeObject);
-        }
-
-        List<ItemStack> virtualGrid = createVirtualCraftingGrid();
-        ItemStack result = recipe.assemble(virtualGrid);
-
-        int amount = recipe.getAmount() > 0 ? recipe.getAmount() : 1;
-        result.setAmount(amount);
-
-        HashMap<Integer, ItemStack> leftover = player.getInventory().addItem(result);
-        for (ItemStack drop : leftover.values()) {
-            player.getWorld().dropItemNaturally(player.getLocation(), drop);
-        }
-
-        player.playSound(player.getLocation(), Sound.BLOCK_SMITHING_TABLE_USE, 1f, 1f);
-        refresh(player);
+        if (player.getOpenInventory().getTopInventory().getHolder() == this) refresh(player);
     }
 
     private List<ItemStack> createVirtualCraftingGrid() {
