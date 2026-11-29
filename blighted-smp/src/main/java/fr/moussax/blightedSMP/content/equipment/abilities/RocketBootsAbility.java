@@ -147,7 +147,7 @@ public sealed class RocketBootsAbility extends AbstractFullSetBonus implements
         if (appliedDamage <= 0) return;
 
         int currentDamage = damageable.getDamage();
-        int maxDurability = boots.getType().getMaxDurability();
+        var maxDurability = damageable.hasMaxDamage() ? damageable.getMaxDamage() : boots.getType().getMaxDurability();
         int durabilityDamage = currentDamage + appliedDamage;
 
         if (durabilityDamage >= maxDurability) {
