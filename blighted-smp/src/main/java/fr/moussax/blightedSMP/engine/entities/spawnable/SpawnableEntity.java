@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
  */
 public abstract class SpawnableEntity extends BlightedEntity {
 
-    private static final String CORRUPTED_TEAM = "blighted_soul_corrupted";
+    private static final CorruptionOutlines corruptionOutlines = new CorruptionOutlines();
     private static final double HEALTH_MULTIPLIER = 2.25;
     private static final double ATTACK_MULTIPLIER = 1.35;
     private static final double KNOCKBACK_RESISTANCE_BONUS = 0.35;
@@ -172,8 +172,7 @@ public abstract class SpawnableEntity extends BlightedEntity {
     @Override
     public void cleanup() {
         if (soulCorrupted && entity != null) {
-            var team = Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard().getTeam(CORRUPTED_TEAM);
-            if (team != null) team.removeEntry(entity.getUniqueId().toString());
+            corruptionOutlines.remove(entity);
             if (entity.isValid() && !entity.isDead()) entity.setGlowing(false);
         }
         super.cleanup();
@@ -210,14 +209,10 @@ public abstract class SpawnableEntity extends BlightedEntity {
     }
 
     /**
-     * Clears runtime outline entries when the plugin is disabled.
+     * Stops synchronization and removes this plugin's runtime outline entries. Use on the server thread.
      */
     public static void clearCorruptionOutlines() {
-        var scoreboardManager = Bukkit.getScoreboardManager();
-        if (scoreboardManager == null) return;
-
-        var team = scoreboardManager.getMainScoreboard().getTeam(CORRUPTED_TEAM);
-        if (team != null) team.getEntries().forEach(team::removeEntry);
+        corruptionOutlines.clear();
     }
 
     /**
@@ -228,7 +223,7 @@ public abstract class SpawnableEntity extends BlightedEntity {
         var scoreboardManager = Bukkit.getScoreboardManager();
         if (scoreboardManager == null) return;
 
-        var team = scoreboardManager.getMainScoreboard().getTeam(CORRUPTED_TEAM);
+        var team = scoreboardManager.getMainScoreboard().getTeam(CorruptionOutlines.TEAM_NAME);
         if (team == null) return;
 
         var activeEntries = EntityManager.getActiveEntities().stream()
@@ -240,12 +235,7 @@ public abstract class SpawnableEntity extends BlightedEntity {
     }
 
     private void restoreCorruptionVisuals(LivingEntity living) {
-        var scoreboard = Objects.requireNonNull(Bukkit.getScoreboardManager()).getMainScoreboard();
-        var team = scoreboard.getTeam(CORRUPTED_TEAM);
-        if (team == null) team = scoreboard.registerNewTeam(CORRUPTED_TEAM);
-        team.setColor(ChatColor.AQUA);
-        team.addEntry(living.getUniqueId().toString());
-        living.setGlowing(true);
+        corruptionOutlines.show(living);
 
         if (corruptionAuraRegistered) return;
         corruptionAuraRegistered = true;
@@ -271,7 +261,7 @@ public abstract class SpawnableEntity extends BlightedEntity {
     }
 
     private static NamespacedKey corruptionKey() {
-        if (corruptionKey == null) corruptionKey = new NamespacedKey(BlightedSMP.getInstance(), CORRUPTED_TEAM);
+        if (corruptionKey == null) corruptionKey = new NamespacedKey(BlightedSMP.getInstance(), CorruptionOutlines.TEAM_NAME);
         return corruptionKey;
     }
 
