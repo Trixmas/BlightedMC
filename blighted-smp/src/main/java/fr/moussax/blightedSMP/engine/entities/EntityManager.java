@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 import static fr.moussax.blightedSMP.engine.entities.BlightedEntity.ENTITY_ID_KEY;
 import static fr.moussax.blightedSMP.engine.entities.BlightedEntity.FAST_PASS_TAG;
@@ -149,7 +150,14 @@ public final class EntityManager {
             }
 
             String entityId = persistentDataContainer.get(ENTITY_ID_KEY, PersistentDataType.STRING);
-            BlightedEntity blighted = EntitiesRegistry.create(entityId);
+            BlightedEntity blighted;
+            try {
+                blighted = EntitiesRegistry.create(entityId);
+            } catch (IllegalStateException failure) {
+                BlightedSMP.getInstance().getLogger().log(Level.WARNING,
+                        "Cannot restore entity '" + entityId + "' (" + living.getUniqueId() + ").", failure);
+                continue;
+            }
             if (blighted == null) continue;
 
             blighted.attachToExisting(living);
@@ -164,11 +172,14 @@ public final class EntityManager {
 
             if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
-            attachments.add(entity);
-
-            EntityAttachmentManager.savedOwnerId(entity)
+            var owner = EntityAttachmentManager.savedOwnerId(entity)
                     .map(BLIGHTED_ENTITIES::get)
-                    .ifPresent(owner -> owner.restoreSavedAttachment(entity));
+                    .filter(BlightedEntity::isAlive);
+            if (owner.isPresent()) {
+                owner.orElseThrow().restoreSavedAttachment(entity);
+            } else {
+                attachments.add(entity);
+            }
         }
 
         if (attachments.isEmpty()) return;
@@ -180,11 +191,12 @@ public final class EntityManager {
                 if (!entity.getScoreboardTags().contains(FAST_PASS_TAG)) continue;
                 if (!EntityAttachmentManager.hasSavedOwner(entity)) continue;
 
-                var hasLiveOwner = EntityAttachmentManager.savedOwnerId(entity)
+                var owner = EntityAttachmentManager.savedOwnerId(entity)
                         .map(BLIGHTED_ENTITIES::get)
-                        .filter(BlightedEntity::isAlive)
-                        .isPresent();
-                if (!hasLiveOwner) {
+                        .filter(BlightedEntity::isAlive);
+                if (owner.isPresent()) {
+                    owner.orElseThrow().restoreSavedAttachment(entity);
+                } else {
                     EntityAttachmentManager.forgetAttachment(entity);
                     entity.remove();
                 }

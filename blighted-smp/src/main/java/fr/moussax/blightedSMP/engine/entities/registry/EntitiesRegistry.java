@@ -3,30 +3,29 @@ package fr.moussax.blightedSMP.engine.entities.registry;
 import fr.moussax.bedrock.utils.debug.Log;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.spawnable.SpawnableEntity;
-import fr.moussax.blightedSMP.registry.EngineRegistry;
 import fr.moussax.blightedSMP.registry.RegistryModule;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
  * Central registry for {@link BlightedEntity} definitions and instance factories.
- * Instantiates pristine entities on demand using registered factories or zero-argument constructors.
+ * Each saved ID selects a single definition and its factory. Use on the server thread.
  */
 public final class EntitiesRegistry {
 
-    private static final EngineRegistry<BlightedEntity> REGISTRY =
-            new EngineRegistry<>("EntitiesRegistry", BlightedEntity::getEntityId);
-
-    private static final Map<String, Supplier<? extends BlightedEntity>> FACTORIES = new ConcurrentHashMap<>();
+    private static final Map<String, Registration> registrations = new HashMap<>();
     private static final List<Runnable> onRegisterCallbacks = new ArrayList<>();
+
+    private record Registration(BlightedEntity definition, Supplier<? extends BlightedEntity> factory) {
+    }
 
     private EntitiesRegistry() {
     }
@@ -47,25 +46,21 @@ public final class EntitiesRegistry {
      */
     public static void initialize(List<RegistryModule<Consumer<BlightedEntity>>> modules) {
         clear();
-        REGISTRY.initialize(modules);
+        if (modules != null) modules.forEach(module -> module.register(EntitiesRegistry::register));
+        Log.success("EntitiesRegistry", "Registered " + registrations.size() + " entities.");
     }
 
     /**
      * Registers an entity definition with a supplier factory.
-     * All subsequent creations will invoke this factory to produce pristine, unshared instances.
+     * If the ID is new, all creations use this factory to produce unshared instances.
      *
      * @param factory entity factory
      * @param <T>     entity type
      */
     public static <T extends BlightedEntity> void register(@NonNull Supplier<T> factory) {
         Objects.requireNonNull(factory, "factory cannot be null");
-        T sample = factory.get();
-        if (sample == null) {
-            return;
-        }
-        REGISTRY.register(sample);
-        FACTORIES.put(sample.getEntityId(), factory);
-        notifyCallbacks();
+        var sample = Objects.requireNonNull(factory.get(), "Entity factory must return a definition");
+        register(new Registration(sample, factory));
     }
 
     /**
@@ -77,49 +72,66 @@ public final class EntitiesRegistry {
         if (entity == null) {
             return;
         }
-        REGISTRY.register(entity);
-        registerDefaultFactory(entity);
+        register(new Registration(entity, () -> instantiate(entity)));
+    }
+
+    private static void register(Registration registration) {
+        var entityId = registration.definition().getEntityId();
+        if (registrations.putIfAbsent(entityId, registration) != null) {
+            Log.warn("EntitiesRegistry", "Duplicate entity ID '" + entityId + "'. Kept the first registration.");
+            return;
+        }
         notifyCallbacks();
     }
 
     /**
-     * Binds an explicit factory supplier for a specific entity ID.
+     * Replaces the definition and factory together for an explicit ID.
      *
      * @param entityId target entity ID
      * @param factory  supplier factory
      * @param <T>      entity type
+     * @throws IllegalArgumentException if the factory supplies a different ID
      */
     public static <T extends BlightedEntity> void registerFactory(@NonNull String entityId, @NonNull Supplier<T> factory) {
-        FACTORIES.put(
-                Objects.requireNonNull(entityId, "entityId cannot be null"),
-                Objects.requireNonNull(factory, "factory cannot be null")
-        );
+        Objects.requireNonNull(entityId, "entityId cannot be null");
+        Objects.requireNonNull(factory, "factory cannot be null");
+        var definition = Objects.requireNonNull(factory.get(), "Entity factory must return a definition");
+        if (!entityId.equals(definition.getEntityId())) {
+            throw new IllegalArgumentException("Factory for '" + entityId + "' returned '" + definition.getEntityId() + "'.");
+        }
+        registrations.put(entityId, new Registration(definition, factory));
+        notifyCallbacks();
     }
 
     /**
      * Creates and returns a fresh, independent instance of the registered entity
-     * ready to be spawned in the world. Prefers the registered factory supplier,
-     * falling back to zero-argument constructor reflection.
+     * ready to be spawned in the world. The caller must use the type registered under the ID.
      *
      * @param entityId target entity identifier
      * @param <T>      expected entity type
      * @return fresh entity instance, or {@code null} if untracked
+     * @throws IllegalStateException if the factory fails or returns an invalid instance
      */
     @Nullable
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // The legacy ID-based signature leaves the expected type with the caller.
     public static <T extends BlightedEntity> T create(@Nullable String entityId) {
         if (entityId == null) {
             return null;
         }
-        Supplier<? extends BlightedEntity> factory = FACTORIES.get(entityId);
-        if (factory != null) {
-            try {
-                return (T) factory.get();
-            } catch (Throwable throwable) {
-                Log.error("EntitiesRegistry", "Failed to create entity from factory '" + entityId + "': " + throwable.getMessage());
-            }
+        var registration = registrations.get(entityId);
+        if (registration == null) return null;
+        BlightedEntity entity;
+        try {
+            entity = registration.factory().get();
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Cannot create entity '" + entityId + "' from its registered factory.", failure);
         }
-        return (T) instantiate(REGISTRY.get(entityId));
+        var definition = registration.definition();
+        if (entity == null || entity == definition || !entityId.equals(entity.getEntityId())
+                || entity.getClass() != definition.getClass() || entity.getEntity() != null) {
+            throw new IllegalStateException("The factory for '" + entityId + "' must return a fresh entity of its registered type.");
+        }
+        return (T) entity;
     }
 
     /**
@@ -147,7 +159,8 @@ public final class EntitiesRegistry {
      */
     @Nullable
     public static BlightedEntity getPrototype(@Nullable String entityId) {
-        return entityId != null ? REGISTRY.get(entityId) : null;
+        var registration = registrations.get(entityId);
+        return registration == null ? null : registration.definition();
     }
 
     /**
@@ -157,7 +170,7 @@ public final class EntitiesRegistry {
      */
     @NonNull
     public static List<BlightedEntity> getAll() {
-        return List.copyOf(REGISTRY.getAll());
+        return registrations.values().stream().map(Registration::definition).toList();
     }
 
     /**
@@ -167,7 +180,8 @@ public final class EntitiesRegistry {
      */
     @NonNull
     public static List<SpawnableEntity> getSpawnables() {
-        return REGISTRY.getAll().stream()
+        return registrations.values().stream()
+                .map(Registration::definition)
                 .filter(SpawnableEntity.class::isInstance)
                 .map(SpawnableEntity.class::cast)
                 .toList();
@@ -177,39 +191,19 @@ public final class EntitiesRegistry {
      * Clears all registered entity prototypes, factories, and registration callbacks.
      */
     public static void clear() {
-        REGISTRY.clear();
-        FACTORIES.clear();
+        registrations.clear();
         onRegisterCallbacks.clear();
     }
 
-    private static BlightedEntity instantiate(@Nullable BlightedEntity prototype) {
-        if (prototype == null) {
-            return null;
-        }
-        Class<? extends BlightedEntity> clazz = prototype.getClass();
+    private static BlightedEntity instantiate(BlightedEntity prototype) {
         try {
-            var constructor = clazz.getDeclaredConstructor();
+            var constructor = prototype.getClass().getDeclaredConstructor();
             constructor.setAccessible(true);
             return constructor.newInstance();
-        } catch (Throwable throwable) {
-            Log.error("EntitiesRegistry", "Failed to instantiate entity '" + prototype.getEntityId()
-                    + "' (" + clazz.getName() + "). Ensure a public zero-arg constructor exists.");
-            return null;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot create entity '" + prototype.getEntityId()
+                    + "'. Supply a factory or a zero-argument constructor.", failure);
         }
-    }
-
-    private static void registerDefaultFactory(@NonNull BlightedEntity entity) {
-        Class<? extends BlightedEntity> clazz = entity.getClass();
-        FACTORIES.put(entity.getEntityId(), () -> {
-            try {
-                var constructor = clazz.getDeclaredConstructor();
-                constructor.setAccessible(true);
-                return constructor.newInstance();
-            } catch (Throwable throwable) {
-                throw new IllegalStateException("Failed to instantiate entity '" + entity.getEntityId()
-                        + "' (" + clazz.getName() + "). Ensure a public zero-arg constructor exists or register a factory.", throwable);
-            }
-        });
     }
 
     private static void notifyCallbacks() {

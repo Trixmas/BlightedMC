@@ -20,10 +20,17 @@ public final class SpawnCustomMobCommand extends AdminCommand {
             return false;
         }
 
-        BlightedEntity entity = EntitiesRegistry.create(args[0].toUpperCase());
+        var entityId = args[0].toUpperCase(java.util.Locale.ROOT);
+        BlightedEntity entity;
+        try {
+            entity = EntitiesRegistry.create(entityId);
+        } catch (IllegalStateException failure) {
+            warn(player, failure.getMessage());
+            return false;
+        }
 
         if (entity == null) {
-            warn(player, "Unable to find §4" + args[0].toUpperCase() + " §cinto the registry.");
+            warn(player, "Unable to find §4" + entityId + " §cinto the registry.");
             return false;
         }
 
