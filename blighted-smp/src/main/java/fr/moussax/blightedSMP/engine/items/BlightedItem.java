@@ -310,11 +310,11 @@ public class BlightedItem extends ItemBuilder implements Supplier<ItemStack> {
      * @param blightedPlayer player context executing the ability
      * @param event          triggering event
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings("unchecked") // Each ability declares the event type associated with its trigger.
     public void triggerAbilities(BlightedPlayer blightedPlayer, Event event) {
-        for (ItemAbility<? extends Event> ability : abilities) {
+        for (var ability : abilities) {
             if (ability.getTrigger().matches(event)) {
-                AbilityExecutor.execute((ItemAbility) ability, blightedPlayer, event);
+                AbilityExecutor.execute((ItemAbility<Event>) ability, blightedPlayer, event);
             }
         }
     }
