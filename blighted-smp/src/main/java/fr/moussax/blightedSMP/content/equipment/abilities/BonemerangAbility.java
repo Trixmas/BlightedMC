@@ -49,9 +49,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
 
     private static final double LAUNCH_EYE_DROP = 0.25;
     private static final double CATCH_HEIGHT_OFFSET = 1.15;
-    private static final long FLIGHT_PERIOD_TICKS = 1L;
-    private static final int TELEPORT_TICKS = 1;
-    private static final int SPIN_UPDATE_TICKS = 2;
+    private static final int FLIGHT_PERIOD_TICKS = 1;
     private static final float PROJECTILE_SCALE = 1.1f;
     private static final float FLAT_ROTATION_RADIANS = (float) Math.toRadians(90.0);
     private static final float SPIN_RADIANS_PER_TICK = (float) Math.toRadians(60.0);
@@ -131,8 +129,8 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
         var projectile = world.spawn(origin, ItemDisplay.class, display -> {
             display.setItemStack(original);
             display.setBillboard(Display.Billboard.FIXED);
-            display.setTeleportDuration(TELEPORT_TICKS);
-            display.setInterpolationDuration(SPIN_UPDATE_TICKS);
+            display.setTeleportDuration(FLIGHT_PERIOD_TICKS);
+            display.setInterpolationDuration(FLIGHT_PERIOD_TICKS);
             display.setTransformation(spinTransformation(0f));
         });
 
@@ -297,16 +295,10 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
 
         private void advance(Location nextLocation, Player owner) {
             projectile.teleport(nextLocation);
-            if (tick % SPIN_UPDATE_TICKS == 0) {
-                updateSpin();
-            }
+            projectile.setTransformation(spinTransformation(SPIN_RADIANS_PER_TICK * tick));
+            projectile.setInterpolationDelay(0);
             damageNearbyEntities(nextLocation, owner);
             spawnTrailParticles(nextLocation);
-        }
-
-        private void updateSpin() {
-            projectile.setTransformation(spinTransformation(SPIN_RADIANS_PER_TICK * (tick + SPIN_UPDATE_TICKS)));
-            projectile.setInterpolationDelay(0);
         }
 
         private void damageNearbyEntities(Location location, Player owner) {
