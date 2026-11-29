@@ -7,13 +7,10 @@ import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.potion.PotionEffectType;
-import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
-import java.util.UUID;
 
 public final class LifeLeechComponent extends SoulCorruptionComponent {
 
@@ -21,41 +18,13 @@ public final class LifeLeechComponent extends SoulCorruptionComponent {
     private static final Particle.DustTransition LEECH_TRANSITION =
             new Particle.DustTransition(Color.fromRGB(220, 35, 65), Color.fromRGB(0, 220, 220), 1.0f);
 
-    private @Nullable UUID pendingTargetId;
-    private double pendingAbsorption;
-
     public LifeLeechComponent(int tier) {
         super(ID, tier);
     }
 
     @Override
-    public void onDealDamage(BlightedEntity owner, EntityDamageByEntityEvent event) {
-        if (isWeaponHit(event) && event.getEntity() instanceof LivingEntity target) {
-            pendingTargetId = target.getUniqueId();
-            pendingAbsorption = target.getAbsorptionAmount();
-        } else {
-            pendingTargetId = null;
-            pendingAbsorption = 0.0;
-        }
-    }
-
-    @Override
-    public void onDestroy(LivingEntity entity) {
-        pendingTargetId = null;
-        pendingAbsorption = 0.0;
-    }
-
-    @Override
     public void afterDealDamage(BlightedEntity owner, EntityDamageEvent event) {
-        if (!isWeaponHit(event) || !(event.getEntity() instanceof LivingEntity target) || !owner.isAlive()) {
-            pendingTargetId = null;
-            return;
-        }
-
-        var absorbed = target.getUniqueId().equals(pendingTargetId)
-                ? Math.max(0.0, pendingAbsorption - target.getAbsorptionAmount())
-                : 0.0;
-        pendingTargetId = null;
+        if (!isWeaponHit(event) || !(event.getEntity() instanceof LivingEntity target) || !owner.isAlive()) return;
 
         var entity = owner.getEntity();
         var center = entity.getLocation().add(0, entity.getHeight() * 0.55, 0);
@@ -63,7 +32,7 @@ public final class LifeLeechComponent extends SoulCorruptionComponent {
         var actualRedHealthDamage = Math.max(0.0, event.getFinalDamage());
 
         if (actualRedHealthDamage == 0) {
-            if (absorbed > 0) {
+            if (wasAbsorbed(event)) {
                 world.playSound(center, Sound.BLOCK_SCULK_HIT, 0.70f, 0.65f);
                 world.spawnParticle(Particle.GLOW_SQUID_INK, center, 3, 0.14, 0.14, 0.14, 0.02);
             }
@@ -112,6 +81,11 @@ public final class LifeLeechComponent extends SoulCorruptionComponent {
         } else {
             world.playSound(center, Sound.PARTICLE_SOUL_ESCAPE, 0.70f, 0.90f);
         }
+    }
+
+    @SuppressWarnings("deprecation") // Spigot exposes the resolved absorption only as a damage modifier.
+    static boolean wasAbsorbed(EntityDamageEvent event) {
+        return event.getDamage(EntityDamageEvent.DamageModifier.ABSORPTION) < 0.0;
     }
 
     @Override
