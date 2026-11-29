@@ -19,6 +19,8 @@ public final class EntityPhaseManager {
     private LifecycleTaskManager coreTasks = new LifecycleTaskManager();
     private LifecycleTaskManager phaseTasks = new LifecycleTaskManager();
     private boolean isPhaseCallbackRunning;
+    private boolean isTransitionRunning;
+    private double lowestObservedHealth = 1.0;
 
     public EntityPhaseManager(@NonNull BlightedEntity owner, @NonNull DoubleToLongFunction transitionHandler) {
         this(owner, transitionHandler, new TreeMap<>(Collections.reverseOrder()));
@@ -45,7 +47,8 @@ public final class EntityPhaseManager {
     }
 
     /**
-     * Evaluates registered phases against the entity's current health.
+     * Evaluates registered phases against the entity's current health. Crossed thresholds
+     * are entered in descending order, one transition at a time.
      *
      * @param currentHealth current health value
      */
@@ -57,34 +60,44 @@ public final class EntityPhaseManager {
         var entity = owner.getEntity();
         var maximum = entity == null ? null : entity.getAttribute(Attribute.MAX_HEALTH);
         var maxHealth = Math.max(1.0, maximum == null ? owner.getMaxHealth() : maximum.getValue());
-        var healthPercentage = Math.min(1.0, currentHealth / maxHealth);
+        lowestObservedHealth = Math.min(lowestObservedHealth, currentHealth / maxHealth);
+        if (isTransitionRunning || isPhaseCallbackRunning) return;
+        if (lowestObservedHealth <= phaseThresholds.firstKey()) {
+            advancePhases();
+        } else {
+            lowestObservedHealth = 1.0;
+        }
+    }
 
-        while (!phaseThresholds.isEmpty() && healthPercentage <= phaseThresholds.firstKey()) {
-            Map.Entry<Double, Runnable> entry = phaseThresholds.pollFirstEntry();
-            if (entry == null) {
-                break;
-            }
-
-            phaseTasks.cancelAll();
+    private void advancePhases() {
+        while (!phaseThresholds.isEmpty() && lowestObservedHealth <= phaseThresholds.firstKey()) {
+            var entry = phaseThresholds.pollFirstEntry();
+            phaseTasks.clearAll();
             phaseTasks = new LifecycleTaskManager();
             isPhaseCallbackRunning = true;
+            long transitionDuration;
             try {
                 entry.getValue().run();
+                transitionDuration = transitionHandler.applyAsLong(entry.getKey());
             } finally {
                 isPhaseCallbackRunning = false;
             }
-            long transitionDuration = transitionHandler.applyAsLong(entry.getKey());
 
             if (transitionDuration > 0) {
+                isTransitionRunning = true;
                 owner.setPerformingAbility(true);
-                addCoreDelayedAction(transitionDuration, () -> {
-                    owner.setPerformingAbility(false);
-                    phaseTasks.scheduleAll();
-                });
-            } else {
-                phaseTasks.scheduleAll();
+                addCoreDelayedAction(transitionDuration, this::completeTransition);
+                return;
             }
         }
+        lowestObservedHealth = 1.0;
+        phaseTasks.scheduleAll();
+    }
+
+    private void completeTransition() {
+        isTransitionRunning = false;
+        owner.setPerformingAbility(false);
+        advancePhases();
     }
 
     /**
@@ -134,7 +147,7 @@ public final class EntityPhaseManager {
      */
     public void scheduleAllTasks() {
         coreTasks.scheduleAll();
-        phaseTasks.scheduleAll();
+        if (!isTransitionRunning) phaseTasks.scheduleAll();
     }
 
     /**
@@ -158,6 +171,9 @@ public final class EntityPhaseManager {
     public void clearAllTasks() {
         coreTasks.clearAll();
         phaseTasks.clearAll();
+        if (isTransitionRunning) owner.setPerformingAbility(false);
+        isTransitionRunning = false;
+        lowestObservedHealth = 1.0;
     }
 
     private void scheduleAbility(LifecycleTaskManager manager, long delayTicks, long periodTicks, Runnable action) {
@@ -171,7 +187,7 @@ public final class EntityPhaseManager {
                 Log.warn("EntityPhaseManager", "Ability threw an exception on entity '" + owner.getName() + "': " + exception.getMessage());
             }
         }, delayTicks, periodTicks);
-        if (canScheduleTask() && (!isPhaseCallbackRunning || manager != phaseTasks)) {
+        if (canScheduleTask(manager)) {
             manager.scheduleLast();
         }
     }
@@ -187,12 +203,13 @@ public final class EntityPhaseManager {
                 Log.warn("EntityPhaseManager", "Delayed action threw an exception on entity '" + owner.getName() + "': " + exception.getMessage());
             }
         }, delayTicks);
-        if (canScheduleTask() && (!isPhaseCallbackRunning || manager != phaseTasks)) {
+        if (canScheduleTask(manager)) {
             manager.scheduleLast();
         }
     }
 
-    private boolean canScheduleTask() {
+    private boolean canScheduleTask(LifecycleTaskManager manager) {
+        if (manager == phaseTasks && (isPhaseCallbackRunning || isTransitionRunning)) return false;
         return owner.getEntity() != null && !owner.getEntity().isDead() && owner.isRuntimeInitialized();
     }
 
