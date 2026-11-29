@@ -38,7 +38,6 @@ public class SoulboundItemsTest {
 
     @Test
     void recoversOverflowWithAnObsoleteMarker() throws IOException {
-        var soulboundItems = new SoulboundItems();
         var bytes = new ByteArrayOutputStream();
         try (var output = new BukkitObjectOutputStream(bytes)) {
             output.writeInt(2);
@@ -52,33 +51,52 @@ public class SoulboundItemsTest {
         savedRecovery.set(NamespacedKey.fromString("blightedsmp:soulbound_legacy_imported"),
                 PersistentDataType.STRING, "invalid marker");
         firstLogin.metadata.set(RECOVERY, PersistentDataType.TAG_CONTAINER, savedRecovery);
-        assertTrue(soulboundItems.restorePendingItems(firstLogin.player));
+        assertTrue(new PlayerItemRecovery(firstLogin.player).restorePendingItems());
         assertEquals(7, firstLogin.amount());
 
         var secondLogin = new PlayerState();
         firstLogin.savedMetadata.copyTo(secondLogin.metadata, true);
-        assertFalse(soulboundItems.restorePendingItems(secondLogin.player));
+        assertFalse(new PlayerItemRecovery(secondLogin.player).restorePendingItems());
         assertEquals(12, secondLogin.amount());
         assertFalse(secondLogin.savedMetadata.has(RECOVERY));
-        assertFalse(soulboundItems.restorePendingItems(secondLogin.player));
+        assertFalse(new PlayerItemRecovery(secondLogin.player).restorePendingItems());
         assertEquals(12, secondLogin.amount());
     }
 
     @Test
     void preservesUnreadablePendingItemsForRecovery() {
-        var soulboundItems = new SoulboundItems();
         var login = new PlayerState();
         var savedRecovery = login.metadata.getAdapterContext().newPersistentDataContainer();
         var unreadableItems = new byte[]{1, 2, 3};
         savedRecovery.set(PENDING, PersistentDataType.BYTE_ARRAY, unreadableItems);
         login.metadata.set(RECOVERY, PersistentDataType.TAG_CONTAINER, savedRecovery);
 
-        assertThrows(IOException.class, () -> soulboundItems.restorePendingItems(login.player));
+        assertThrows(IOException.class, () -> new PlayerItemRecovery(login.player).restorePendingItems());
 
         var remaining = login.metadata.get(RECOVERY, PersistentDataType.TAG_CONTAINER);
         assertNotNull(remaining);
         assertArrayEquals(unreadableItems, remaining.get(PENDING, PersistentDataType.BYTE_ARRAY));
         assertNull(login.stored);
+    }
+
+    @Test
+    void restoresWorkbenchItemsAlongsideUnreadableSoulboundData() throws IOException {
+        var firstSession = new PlayerState();
+        var unreadableItems = new byte[]{1, 2, 3};
+        var savedRecovery = firstSession.metadata.getAdapterContext().newPersistentDataContainer();
+        savedRecovery.set(PENDING, PersistentDataType.BYTE_ARRAY, unreadableItems);
+        firstSession.metadata.set(RECOVERY, PersistentDataType.TAG_CONTAINER, savedRecovery);
+        new PlayerItemRecovery(firstSession.player).retainWorkbenchReturn(new SavedItem(5));
+        firstSession.player.saveData();
+
+        var reconnect = new PlayerState();
+        firstSession.savedMetadata.copyTo(reconnect.metadata, true);
+        assertThrows(IOException.class, () -> new PlayerItemRecovery(reconnect.player).restorePendingItems());
+        assertEquals(5, reconnect.amount());
+        var remaining = reconnect.savedMetadata.get(RECOVERY, PersistentDataType.TAG_CONTAINER);
+        assertNotNull(remaining);
+        assertArrayEquals(unreadableItems, remaining.get(PENDING, PersistentDataType.BYTE_ARRAY));
+        assertEquals(1, reconnect.savedMetadata.getKeys().size());
     }
 
     private static <Type> Type testDouble(Class<Type> contract, InvocationHandler methods) {

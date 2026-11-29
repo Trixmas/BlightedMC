@@ -608,6 +608,17 @@ public abstract class Menu implements InventoryHolder {
     }
 
     /**
+     * Releases resources of the closing view synchronously, including during logout.
+     * A menu opened again may already have a different inventory.
+     *
+     * @param player player closing the inventory
+     * @param closedInventory inventory belonging to the closing view
+     */
+    public void onClose(Player player, Inventory closedInventory) {
+        onClose(player);
+    }
+
+    /**
      * Refreshes the menu contents without closing the inventory.
      *
      * <p>The menu is rebuilt through {@link #build(Player)} and registered

@@ -22,15 +22,13 @@ import java.util.logging.Level;
 
 public final class PlayerListener implements Listener {
 
-    private final SoulboundItems soulboundItems = new SoulboundItems();
-
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         BlightedPlayer.get(event.getPlayer());
         event.setJoinMessage(" §f" + event.getPlayer().getName() + " §7joined the SMP.");
 
-        if (!player.isDead()) restoreSoulboundItems(player);
+        if (!player.isDead()) restorePendingItems(player);
 
         if (!player.hasPlayedBefore()) {
             new FirstJoinCinematic(BlightedSMP.getInstance(), player).start();
@@ -72,14 +70,14 @@ public final class PlayerListener implements Listener {
     public void onSoulboundDrops(PlayerDeathEvent event) {
         var player = event.getEntity();
         try {
-            if (soulboundItems.retainDrops(event)) {
+            if (PlayerItemRecovery.retainDrops(event)) {
                 // The vanilla inventory must be cleared before saving the pending items.
                 Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
                     if (player.isOnline()) player.saveData();
                 });
             }
         } catch (IOException failure) {
-            logSoulboundFailure(player, "retain death drops", failure);
+            logItemRecoveryFailure(player, "retain death drops", failure);
         }
     }
 
@@ -136,21 +134,21 @@ public final class PlayerListener implements Listener {
     public void onPlayerRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
-            if (player.isOnline() && !player.isDead()) restoreSoulboundItems(player);
+            if (player.isOnline() && !player.isDead()) restorePendingItems(player);
         });
     }
 
-    private void restoreSoulboundItems(Player player) {
+    private void restorePendingItems(Player player) {
         try {
-            if (soulboundItems.restorePendingItems(player)) {
-                player.sendMessage("§eMake room in your inventory and rejoin to recover your remaining soulbound items.");
+            if (new PlayerItemRecovery(player).restorePendingItems()) {
+                player.sendMessage("§eMake room in your inventory and rejoin to recover your remaining items.");
             }
         } catch (IOException failure) {
-            logSoulboundFailure(player, "restore pending items", failure);
+            logItemRecoveryFailure(player, "restore pending items", failure);
         }
     }
 
-    private void logSoulboundFailure(Player player, String action, IOException failure) {
+    private void logItemRecoveryFailure(Player player, String action, IOException failure) {
         BlightedSMP.getInstance().getLogger().log(Level.WARNING,
                 "Could not " + action + " for " + player.getUniqueId(), failure);
     }

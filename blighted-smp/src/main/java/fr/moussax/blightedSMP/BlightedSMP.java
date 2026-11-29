@@ -74,12 +74,14 @@ public final class BlightedSMP extends JavaPlugin {
         FirstJoinCinematic.cleanupAll();
         WorkbenchCinematic.cleanupAll();
         CustomFishingHook.cleanupAll();
+        if (eventsRegistry != null) {
+            eventsRegistry.shutdownMenus();
+        }
         BlightedPlayer.saveAllSync();
         if (database != null) {
             database.closeConnection();
         }
         if (eventsRegistry != null) {
-            eventsRegistry.shutdownMenus();
             eventsRegistry.cleanup();
         }
         RegistrySystem.clear();

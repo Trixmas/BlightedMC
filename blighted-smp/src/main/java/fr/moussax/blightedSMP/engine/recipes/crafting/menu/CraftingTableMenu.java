@@ -1,5 +1,6 @@
 package fr.moussax.blightedSMP.engine.recipes.crafting.menu;
 
+import fr.moussax.blightedSMP.engine.player.PlayerItemRecovery;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedRecipe;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedShapedRecipe;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedShapelessRecipe;
@@ -12,9 +13,11 @@ import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NonNull;
 
+import java.io.IOException;
 import java.util.*;
 
 public final class CraftingTableMenu extends InteractiveMenu {
@@ -260,17 +263,41 @@ public final class CraftingTableMenu extends InteractiveMenu {
     }
 
     public void returnItems(Player player) {
-        for (int slot : INPUT_SLOTS) {
-            ItemStack item = inventory.getItem(slot);
-            if (item != null && item.getType() != Material.AIR) {
-                HashMap<Integer, ItemStack> left = player.getInventory().addItem(item);
-                left.values().forEach(i -> player.getWorld().dropItemNaturally(player.getLocation(), i));
+        returnItems(player, inventory);
+    }
+
+    private void returnItems(Player player, Inventory closedInventory) {
+        var hasDeferredReturns = false;
+        for (var slot : INPUT_SLOTS) {
+            var item = closedInventory.getItem(slot);
+            if (item == null || item.getType().isAir()) continue;
+
+            var leftover = player.getInventory().addItem(item.clone()).values();
+            closedInventory.setItem(slot, null);
+            if (leftover.isEmpty()) continue;
+
+            var overflow = leftover.iterator().next();
+            try {
+                var drop = player.getWorld().dropItemNaturally(player.getLocation(), overflow);
+                if (!drop.isValid()) {
+                    new PlayerItemRecovery(player).retainWorkbenchReturn(overflow);
+                    hasDeferredReturns = true;
+                }
+            } catch (IOException | RuntimeException failure) {
+                closedInventory.setItem(slot, overflow);
+                throw new IllegalStateException("Cannot return workbench inputs for player " + player.getUniqueId(), failure);
             }
         }
+        if (hasDeferredReturns) player.saveData();
     }
 
     @Override
     public void onClose(Player player) {
         returnItems(player);
+    }
+
+    @Override
+    public void onClose(Player player, Inventory closedInventory) {
+        returnItems(player, closedInventory);
     }
 }

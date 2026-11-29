@@ -11,12 +11,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.inventory.Inventory;
 import org.jspecify.annotations.NonNull;
-
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class MenuListener implements Listener {
     private final MenuSystem menuSystem;
@@ -92,17 +87,14 @@ public final class MenuListener implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
-        if (!(event.getView().getTopInventory().getHolder() instanceof Menu menu)) return;
+        var closedInventory = event.getView().getTopInventory();
+        if (!(closedInventory.getHolder() instanceof Menu menu)) return;
 
+        menu.onClose(player, closedInventory);
+        if (menuSystem.isShuttingDown()) return;
+        // Spigot still reports the closing inventory as open during this event.
         PluginContext.delay(() -> {
-            if (!player.isOnline()) {
-                menu.onClose(player);
-                menuSystem.cleanup(player);
-                return;
-            }
-            Inventory topInventory = player.getOpenInventory().getTopInventory();
-            if (!(topInventory.getHolder() instanceof Menu)) {
-                menu.onClose(player);
+            if (player.isOnline() && !(player.getOpenInventory().getTopInventory().getHolder() instanceof Menu)) {
                 menuSystem.cleanup(player);
             }
         }, 1L);
