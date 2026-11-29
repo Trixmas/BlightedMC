@@ -9,21 +9,6 @@ public final class BlightedSounds {
     private BlightedSounds() {
     }
 
-    public static final SoundSequence SLAYER_MOB_SPAWN = new SoundSequence(
-            new SoundCue(Sound.ENTITY_BREEZE_WIND_BURST, 1.0f, 2.0f, 1L),
-            new SoundCue(Sound.ENTITY_BREEZE_WIND_BURST, 1.0f, 1.8f, 4L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 1.5f, 1.5f, 7L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 1.5f, 1.3f, 10L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 1.5f, 1.1f, 13L),
-            new SoundCue(Sound.BLOCK_VAULT_OPEN_SHUTTER, 1.5f, 0.9f, 16L),
-            new SoundCue(Sound.BLOCK_HEAVY_CORE_PLACE, 2.0f, 0.8f, 19L),
-            new SoundCue(Sound.BLOCK_HEAVY_CORE_PLACE, 2.0f, 0.6f, 22L),
-            new SoundCue(Sound.BLOCK_HEAVY_CORE_PLACE, 2.0f, 0.5f, 25L),
-            new SoundCue(Sound.ITEM_MACE_SMASH_GROUND_HEAVY, 1.0f, 1.0f, 28L),
-            new SoundCue(Sound.ENTITY_WARDEN_SONIC_BOOM, 1.0f, 1.0f, 28L),
-            new SoundCue(Sound.ENTITY_WITHER_SPAWN, 1.0f, 1.2f, 28L)
-    );
-
     public static final SoundSequence ANCIENT_MOB_SPAWN = new SoundSequence(
             new SoundCue(Sound.BLOCK_TRIAL_SPAWNER_OMINOUS_ACTIVATE, 1.0f, 0.6f, 0L),
             new SoundCue(Sound.BLOCK_END_PORTAL_SPAWN, 1.0f, 0.5f, 0L),

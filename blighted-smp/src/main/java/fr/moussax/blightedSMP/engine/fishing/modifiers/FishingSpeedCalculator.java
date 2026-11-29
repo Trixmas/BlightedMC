@@ -1,16 +1,12 @@
 package fr.moussax.blightedSMP.engine.fishing.modifiers;
 
-import fr.moussax.blightedSMP.engine.items.abilities.FullSetBonus;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 
 /**
  * Calculates Fishing Speed bonuses and applies them to fishing wait times.
  *
- * <p>Fishing Speed is derived from the rod's Lure enchantment and any active
- * {@link FishingSpeedModifier} set bonuses. The resulting stat is converted
- * into a reduced wait time using a diminishing-returns curve.</p>
+ * <p>The rod's Lure enchantment reduces wait time using a diminishing-returns curve.</p>
  */
 public final class FishingSpeedCalculator {
 
@@ -20,32 +16,15 @@ public final class FishingSpeedCalculator {
     }
 
     /**
-     * Calculates the player's total Fishing Speed.
+     * Calculates the Fishing Speed percentage from the rod's Lure level.
      *
-     * <p>Each Lure level contributes {@value #LURE_SPEED_PER_LEVEL}% Fishing Speed.
-     * Active full-set bonuses implementing {@link FishingSpeedModifier} contribute
-     * their respective bonuses.</p>
-     *
-     * @param player the player whose active set bonuses are evaluated
-     * @param rod    the fishing rod whose Lure enchantment is evaluated
-     * @return the total Fishing Speed percentage
+     * @param rod the fishing rod, or null for zero Fishing Speed
+     * @return the Fishing Speed percentage, with each Lure level contributing
+     *         {@value #LURE_SPEED_PER_LEVEL} percentage points
      */
-    public static double calculate(BlightedPlayer player, ItemStack rod) {
-        double speed = 0.0;
-
-        if (rod != null) {
-            speed += rod.getEnchantmentLevel(Enchantment.LURE) * LURE_SPEED_PER_LEVEL;
-        }
-
-        if (player != null) {
-            for (FullSetBonus bonus : player.getActiveFullSetBonuses()) {
-                if (bonus instanceof FishingSpeedModifier modifier) {
-                    speed += modifier.getFishingSpeedBonus();
-                }
-            }
-        }
-
-        return speed;
+    public static double calculate(ItemStack rod) {
+        if (rod == null) return 0.0;
+        return rod.getEnchantmentLevel(Enchantment.LURE) * LURE_SPEED_PER_LEVEL;
     }
 
     /**

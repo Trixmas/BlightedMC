@@ -5,7 +5,6 @@ import fr.moussax.blightedSMP.content.equipment.abilities.BonemerangAbility;
 import fr.moussax.blightedSMP.content.equipment.abilities.tools.AutosmeltAbility;
 import fr.moussax.blightedSMP.content.equipment.abilities.tools.HammerAbility;
 import fr.moussax.blightedSMP.content.equipment.abilities.tools.TimberAbility;
-import fr.moussax.blightedSMP.content.equipment.abilities.tools.VeinmineAbility;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
 import fr.moussax.blightedSMP.engine.items.lore.ItemLoreRenderer;
@@ -268,7 +267,6 @@ class ItemTest {
     void testAbilityEventCancellation() {
         AutosmeltAbility autosmelt = new AutosmeltAbility();
         TimberAbility timber = new TimberAbility();
-        VeinmineAbility veinmine = new VeinmineAbility();
         HammerAbility hammer = new HammerAbility();
 
         assertFalse(autosmelt.cancelEvent(false), "Autosmelt should not cancel unhandled drops");
@@ -276,9 +274,6 @@ class ItemTest {
 
         assertFalse(timber.cancelEvent(false), "Timber should not cancel unhandled block breaks");
         assertFalse(timber.cancelEvent(true), "Timber should not cancel handled block breaks");
-
-        assertFalse(veinmine.cancelEvent(false), "Veinmine should not cancel unhandled block breaks");
-        assertFalse(veinmine.cancelEvent(true), "Veinmine should not cancel handled block breaks");
 
         assertFalse(hammer.cancelEvent(false), "Hammer should not cancel unhandled block breaks");
         assertFalse(hammer.cancelEvent(true), "Hammer should not cancel handled block breaks");

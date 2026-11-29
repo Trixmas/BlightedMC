@@ -1,6 +1,5 @@
 package fr.moussax.blightedSMP.content.equipment.tools;
 
-import fr.moussax.blightedSMP.content.equipment.abilities.tools.VeinmineAbility;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.ItemRarity;
 import fr.moussax.blightedSMP.engine.items.ItemType;
@@ -27,12 +26,6 @@ public class BlightedTools implements RegistryModule<Consumer<BlightedItem>> {
         voidRod.setDisplayName("Void Rod");
         voidRod.description("Demonstration tool");
 
-        BlightedItem demoPickaxe = new BlightedItem("DEMO_PICKAXE", ItemType.PICKAXE, ItemRarity.SPECIAL, Material.DIAMOND_PICKAXE);
-        demoPickaxe.setDisplayName("Demo Pickaxe");
-        demoPickaxe.addAbility(new VeinmineAbility());
-        demoPickaxe.description("Demonstration tool");
-
-        registry.accept(demoPickaxe);
         registry.accept(magmaRod);
         registry.accept(voidRod);
     }

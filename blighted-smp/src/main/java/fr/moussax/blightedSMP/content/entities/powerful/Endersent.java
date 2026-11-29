@@ -45,7 +45,6 @@ public class Endersent extends SpawnableEntity {
                 .maxDrops(2)
                 .drop(Material.ENDER_PEARL, 4, 8, 1.0)
                 .drop(Material.ENDER_EYE, 1, 3, 0.31)
-                .drop("ENCHANTED_ENDER_PEARL", 1, 4, 0.11)
                 .blight(30, 0.03)
         );
 

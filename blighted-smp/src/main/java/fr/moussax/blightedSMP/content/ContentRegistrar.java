@@ -9,19 +9,12 @@ import fr.moussax.blightedSMP.content.artifacts.BlightedArtifacts;
 import fr.moussax.blightedSMP.content.equipment.tools.BlightedTools;
 import fr.moussax.blightedSMP.content.equipment.weapons.Bonemerang;
 import fr.moussax.blightedSMP.content.equipment.weapons.GlimmeringEye;
-import fr.moussax.blightedSMP.content.equipment.weapons.Hyperion;
 import fr.moussax.blightedSMP.content.equipment.weapons.KnightsSword;
 import fr.moussax.blightedSMP.content.materials.ThermalFuels;
-import fr.moussax.blightedSMP.content.systems.fishing.items.FishingArmors;
 import fr.moussax.blightedSMP.content.equipment.armor.RocketBoots;
 import fr.moussax.blightedSMP.content.blocks.BlightedBlockItems;
 import fr.moussax.blightedSMP.content.blocks.BlightedBlocks;
-import fr.moussax.blightedSMP.content.materials.BlightedMaterials;
-import fr.moussax.blightedSMP.content.materials.EndMaterials;
-import fr.moussax.blightedSMP.content.systems.fishing.items.FishingMaterials;
-import fr.moussax.blightedSMP.content.materials.NetherMaterials;
 import fr.moussax.blightedSMP.content.recipes.*;
-import fr.moussax.blightedSMP.content.systems.fishing.recipes.FishingArmorsRecipes;
 import fr.moussax.blightedSMP.content.systems.rituals.AncientRituals;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.rituals.AncientRitual;
@@ -46,18 +39,12 @@ public final class ContentRegistrar {
     }
 
     public static final List<RegistryModule<Consumer<BlightedItem>>> ITEM_MODULES = List.of(
-            new BlightedMaterials(),
             new Bonemerang(),
             new GlimmeringEye(),
             new KnightsSword(),
             new RocketBoots(),
             new ThermalFuels(),
-            new FishingArmors(),
             new BlightedArtifacts(),
-            new FishingMaterials(),
-            new NetherMaterials(),
-            new EndMaterials(),
-            new Hyperion(),
             new BlightedTools(),
             new BlightedBlockItems()
     );
@@ -68,10 +55,7 @@ public final class ContentRegistrar {
 
     public static final List<RegistryModule<Consumer<BlightedRecipe>>> RECIPE_MODULES = List.of(
             new MaterialRecipes(),
-            new NetherMaterialRecipes(),
-            new EndRecipes(),
-            new EquipmentRecipes(),
-            new FishingArmorsRecipes()
+            new EquipmentRecipes()
     );
 
     public static final List<RegistryModule<Consumer<ForgeRecipe>>> FORGE_MODULES = List.of(

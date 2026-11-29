@@ -65,7 +65,6 @@ public class OverworldLavaFishing implements RegistryModule<FishingRegistryHandl
                 .item(Material.MAGMA_BLOCK, 5, 10, 50.0)
                 .item(Material.OBSIDIAN, 2, 4, 55.0)
                 .item(of(Material.POINTED_DRIPSTONE).when(biome(Biome.DRIPSTONE_CAVES)).amountRange(2, 8), 45.0)
-                .item("CREME_BRULEE", 1, 2, 40.0)
                 .item(Material.GOLDEN_APPLE, 1, 35.0)
                 .item(Material.LAVA_BUCKET, 1, 35.0)
                 .blight(6, 10, 30.0)

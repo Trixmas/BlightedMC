@@ -5,7 +5,6 @@ import fr.moussax.blightedSMP.content.entities.powerful.Endersent;
 import fr.moussax.blightedSMP.content.entities.powerful.Illusioner;
 import fr.moussax.blightedSMP.content.entities.powerful.Watchling;
 import fr.moussax.blightedSMP.content.factions.blightsworn.*;
-import fr.moussax.blightedSMP.content.factions.celestial.*;
 import fr.moussax.blightedSMP.content.factions.twisted.*;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.registry.RegistryModule;

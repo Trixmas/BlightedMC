@@ -50,25 +50,15 @@ public class OverworldFishing implements RegistryModule<FishingRegistryHandler> 
                 .item(Material.ROTTEN_FLESH, 1, 3, 45.0)
                 .item(Material.BOWL, 1, 2, 35.0)
 
-                .item("ENCHANTED_COD", 1, 2, 65.0)
-                .item("ENCHANTED_SALMON", 1, 2, 60.0)
                 .blight(2, 5, 60.0)
-                .item("BLIGHTED_ALGAE", 1, 3, 45.0)
-                .item("SMOKED_SALMON_PLATE", 1, 2, 45.0)
-                .item("SALTED_COD", 1, 2, 45.0)
                 .item(Material.NAUTILUS_SHELL, 1, 40.0)
                 .item(Material.INK_SAC, 1, 3, 35.0)
                 .item(Material.GLOW_INK_SAC, 1, 2, 30.0)
                 .item(Material.PRISMARINE_SHARD, 1, 4, 30.0)
-                .item("FISHERMANS_BAIT", 1, 2, 20.0)
-                .item("FISHERMANS_STEW", 1, 20.0)
 
                 .blight(6, 10, 30.0)
-                .item("BARNACLE_CLUSTER", 1, 3, 35.0)
-                .item("CORAL_FRAGMENT", 1, 4, 30.0)
                 .item(Material.SPONGE, 1, 2, 20.0)
                 .item(Material.HEART_OF_THE_SEA, 1, 15.0)
-                .item("MESSAGE_IN_A_BOTTLE", 1, 15.0)
                 .item(Material.FILLED_MAP, 1, 12.0)
                 .item(Material.COAST_ARMOR_TRIM_SMITHING_TEMPLATE, 1, 8.0)
                 .item(
@@ -77,16 +67,13 @@ public class OverworldFishing implements RegistryModule<FishingRegistryHandler> 
                                 .levelRange(1, 3),
                         10.0
                 )
-                .item("BLIGHTED_SUSHI", 1, 8.0)
 
                 .blight(12, 16, 10.0)
-                .item("ABYSSAL_PEARL", 1, 5.0)
                 .item(enchantedBook()
                                 .chooseOne(Enchantment.LUCK_OF_THE_SEA, Enchantment.LURE)
                                 .levelRange(4, 5),
                         6.0
                 )
-                .item("DROWNED_RESEARCH_CODEX", 1, 3.0)
                 .item(Material.TIDE_ARMOR_TRIM_SMITHING_TEMPLATE, 1, 3.0)
                 .item(Material.TRIDENT, 1, 2.0)
                 .item(Material.MUSIC_DISC_13, 1, 2.0)
