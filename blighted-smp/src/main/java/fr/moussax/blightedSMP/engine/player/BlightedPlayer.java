@@ -613,13 +613,11 @@ public final class BlightedPlayer {
             saveSync();
             return;
         }
-        int blightToSave = this.blight;
-        double manaToSave = this.currentMana;
-        int forgeFuelToSave = this.forgeFuel;
+        dataHandler.queueSave(new PlayerDataHandler.PlayerData(blight, currentMana, forgeFuel));
         try {
-            Bukkit.getScheduler().runTaskAsynchronously(instance, () -> dataHandler.save(blightToSave, manaToSave, forgeFuelToSave));
+            Bukkit.getScheduler().runTaskAsynchronously(instance, dataHandler::flushPendingSave);
         } catch (IllegalPluginAccessException _) {
-            saveSync();
+            dataHandler.flushPendingSave();
         }
     }
 

@@ -26,6 +26,7 @@ public final class PlayerDataHandler {
 
     private final UUID playerId;
     private final String playerName;
+    private final PluginDatabase database;
     private final Connection connection;
 
     /**
@@ -35,9 +36,14 @@ public final class PlayerDataHandler {
      * @param playerName current username of the player
      */
     public PlayerDataHandler(UUID playerId, String playerName) {
+        this(BlightedSMP.getInstance().getDatabase(), playerId, playerName);
+    }
+
+    PlayerDataHandler(PluginDatabase database, UUID playerId, String playerName) {
         this.playerId = playerId;
         this.playerName = playerName;
-        this.connection = BlightedSMP.getInstance().getDatabase().getConnection();
+        this.database = database;
+        this.connection = database.getConnection();
     }
 
     /**
@@ -48,6 +54,23 @@ public final class PlayerDataHandler {
      * @param forgeFuel current forge fuel amount to save
      */
     public void save(int blight, double mana, int forgeFuel) {
+        synchronized (connection) {
+            queueSave(new PlayerData(blight, mana, forgeFuel));
+            flushPendingSave();
+        }
+    }
+
+    /** Publishes the server thread's latest snapshot without waiting for database writes. */
+    public void queueSave(PlayerData playerData) {
+        database.queuePlayerSave(playerId, this, playerData);
+    }
+
+    /** Writes the latest queued snapshot for this player. Safe to call again from another worker. */
+    public void flushPendingSave() {
+        database.flushPlayerSave(playerId);
+    }
+
+    void write(PlayerData playerData) {
         String query = """
                 INSERT INTO players (uuid, name, blight, mana, forge_fuel)
                 VALUES (?, ?, ?, ?, ?)
@@ -58,17 +81,15 @@ public final class PlayerDataHandler {
                   forge_fuel = excluded.forge_fuel
                 """;
 
-        synchronized (connection) {
-            try (PreparedStatement statement = connection.prepareStatement(query)) {
-                statement.setString(1, playerId.toString());
-                statement.setString(2, playerName);
-                statement.setInt(3, blight);
-                statement.setDouble(4, mana);
-                statement.setInt(5, forgeFuel);
-                statement.executeUpdate();
-            } catch (SQLException exception) {
-                throw new RuntimeException("Failed to save player data to database.", exception);
-            }
+        try (var statement = connection.prepareStatement(query)) {
+            statement.setString(1, playerId.toString());
+            statement.setString(2, playerName);
+            statement.setInt(3, playerData.blight());
+            statement.setDouble(4, playerData.mana());
+            statement.setInt(5, playerData.forgeFuel());
+            statement.executeUpdate();
+        } catch (SQLException exception) {
+            throw new IllegalStateException("Cannot persist player " + playerId + " to SQLite.", exception);
         }
     }
 
@@ -81,7 +102,11 @@ public final class PlayerDataHandler {
     public PlayerData load() {
         String query = "SELECT name, blight, mana, forge_fuel FROM players WHERE uuid = ?";
 
+        var pending = database.pendingPlayerData(playerId, this);
+        if (pending != null) return pending;
         synchronized (connection) {
+            pending = database.pendingPlayerData(playerId, this);
+            if (pending != null) return pending;
             try (PreparedStatement statement = connection.prepareStatement(query)) {
                 statement.setString(1, playerId.toString());
 

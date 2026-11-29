@@ -1,18 +1,25 @@
 package fr.moussax.blightedSMP.server.database;
 
 import fr.moussax.bedrock.utils.debug.Log;
+import fr.moussax.blightedSMP.server.database.PlayerDataHandler.PlayerData;
 import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 
 import java.sql.*;
 import java.util.HashSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Manages the SQLite database connection, schema migrations, and custom block persistence.
  */
-@Getter
 public final class PluginDatabase {
+    @Getter
     private final Connection connection;
+    private final ConcurrentHashMap<UUID, PendingPlayerSave> pendingPlayerSaves = new ConcurrentHashMap<>();
+
+    private record PendingPlayerSave(PlayerDataHandler handler, PlayerData playerData) {
+    }
 
     /**
      * Creates a database manager at the specified file path and initializes the schema.
@@ -35,18 +42,41 @@ public final class PluginDatabase {
     }
 
     /**
-     * Closes the active database connection if currently open.
+     * Flushes queued player saves before closing the connection.
      */
     public void closeConnection() {
         if (connection == null) return;
         synchronized (connection) {
             try {
                 if (!connection.isClosed()) {
+                    while (!pendingPlayerSaves.isEmpty()) {
+                        flushPlayerSave(pendingPlayerSaves.keySet().iterator().next());
+                    }
                     connection.close();
                 }
             } catch (SQLException exception) {
                 Log.error("PluginDatabase", exception.getMessage());
                 throw new RuntimeException("Unable to close the database connection");
+            }
+        }
+    }
+
+    void queuePlayerSave(UUID playerId, PlayerDataHandler handler, PlayerData playerData) {
+        pendingPlayerSaves.put(playerId, new PendingPlayerSave(handler, playerData));
+    }
+
+    @Nullable PlayerData pendingPlayerData(UUID playerId, PlayerDataHandler session) {
+        var pending = pendingPlayerSaves.computeIfPresent(playerId, (_, save) -> new PendingPlayerSave(session, save.playerData()));
+        return pending == null ? null : pending.playerData();
+    }
+
+    void flushPlayerSave(UUID playerId) {
+        synchronized (connection) {
+            var pending = pendingPlayerSaves.get(playerId);
+            while (pending != null) {
+                pending.handler().write(pending.playerData());
+                if (pendingPlayerSaves.remove(playerId, pending)) return;
+                pending = pendingPlayerSaves.get(playerId);
             }
         }
     }
