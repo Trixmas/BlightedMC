@@ -162,8 +162,8 @@ class ItemTest {
         ItemRegistry.clear();
         new ThermalFuels().register(ItemRegistry::register);
 
-        BlightedItem enchantedCoal = ItemRegistry.getOrThrow("ENCHANTED_COAL");
-        List<String> lore = ItemLoreRenderer.render(enchantedCoal);
+        var smolderingEmber = ItemRegistry.getOrThrow("SMOLDERING_EMBER");
+        List<String> lore = ItemLoreRenderer.render(smolderingEmber);
 
         assertNotNull(lore);
         assertFalse(lore.isEmpty());

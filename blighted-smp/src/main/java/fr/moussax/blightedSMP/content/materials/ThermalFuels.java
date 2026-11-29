@@ -12,32 +12,32 @@ public class ThermalFuels implements RegistryModule<Consumer<BlightedItem>> {
 
     @Override
     public void register(Consumer<BlightedItem> registry) {
-        BlightedItem enchantedCoal = new BlightedItem("ENCHANTED_COAL", ItemType.MATERIAL, ItemRarity.COMMON, Material.COAL);
-        enchantedCoal.setDisplayName("Enchanted Coal");
-        enchantedCoal.addLore(
+        BlightedItem smolderingEmber = new BlightedItem("SMOLDERING_EMBER", ItemType.UNCATEGORIZED, ItemRarity.COMMON, Material.BLAZE_POWDER);
+        smolderingEmber.setDisplayName("Smoldering Ember");
+        smolderingEmber.addLore(
                 "§8Thermal Fuel",
                 "",
-                " §7Ultra-dense carbon radiating",
-                " §7with intense heat that adds",
+                " §7Compacted cinders radiating",
+                " §7steady, intense heat that adds ",
                 " §6\uD83E\uDEA3 3,000mB §7to a refuelable",
                 " §7machine.",
                 ""
         );
-        enchantedCoal.glow();
+        smolderingEmber.glow();
 
-        BlightedItem enchantedLavaBucket = new BlightedItem("ENCHANTED_LAVA_BUCKET", ItemType.UNCATEGORIZED, ItemRarity.RARE, Material.LAVA_BUCKET);
-        enchantedLavaBucket.setDisplayName("Enchanted Lava Bucket");
-        enchantedLavaBucket.addLore(
+        BlightedItem blazingBucket = new BlightedItem("BLAZING_BUCKET", ItemType.UNCATEGORIZED, ItemRarity.RARE, Material.LAVA_BUCKET);
+        blazingBucket.setDisplayName("Blazing Bucket");
+        blazingBucket.addLore(
                 "§8Thermal Fuel",
                 "",
-                " §7Enriched lava capable of",
-                " §7prolonged burning that adds",
+                " §7Enriched magma churning with ",
+                " §7relentless heat that adds",
                 " §6\uD83E\uDEA3 10,000mB §7to a refuelable",
                 " §7machine.",
                 ""
         );
-        enchantedLavaBucket.glow();
-        enchantedLavaBucket.preventBucketInteractions();
+        blazingBucket.glow();
+        blazingBucket.preventBucketInteractions();
 
         BlightedItem magmaBucket = new BlightedItem("MAGMA_BUCKET", ItemType.UNCATEGORIZED, ItemRarity.RARE, Material.LAVA_BUCKET);
         magmaBucket.setDisplayName("Magma Bucket");
@@ -45,7 +45,7 @@ public class ThermalFuels implements RegistryModule<Consumer<BlightedItem>> {
                 "§8Thermal Fuel",
                 "",
                 " §7A superheated amalgam of",
-                " §7compressed magma that adds",
+                " §7compressed magma that adds ",
                 " §6\uD83E\uDEA3 20,000mB §7to a refuelable",
                 " §7machine.",
                 ""
@@ -58,7 +58,7 @@ public class ThermalFuels implements RegistryModule<Consumer<BlightedItem>> {
         plasmaBucket.addLore(
                 "§8Thermal Fuel",
                 "",
-                " §7Stable ionized matter containing",
+                " §7Stable ionized matter containing ",
                 " §7stellar-grade heat that adds",
                 " §6\uD83E\uDEA3 50,000mB §7to a refuelable",
                 " §7machine.",
@@ -67,8 +67,8 @@ public class ThermalFuels implements RegistryModule<Consumer<BlightedItem>> {
         plasmaBucket.glow();
         plasmaBucket.preventBucketInteractions();
 
-        registry.accept(enchantedCoal);
-        registry.accept(enchantedLavaBucket);
+        registry.accept(smolderingEmber);
+        registry.accept(blazingBucket);
         registry.accept(magmaBucket);
         registry.accept(plasmaBucket);
     }

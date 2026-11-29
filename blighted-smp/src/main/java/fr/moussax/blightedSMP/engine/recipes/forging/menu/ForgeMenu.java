@@ -270,8 +270,8 @@ public final class ForgeMenu extends Menu implements TickableMenu {
                         "   §8‣ §fMagma Block §8- §640mB",
                         "   §8‣ §fBlaze Rod §8- §6200mB",
                         "   §8‣ §fLava Bucket §8- §61,000mB",
-                        "   §8‣ §eEnchanted Coal §8- §63,000mB",
-                        "   §8‣ §bEnchanted Lava Bucket §8- §610,000mB ",
+                        "   §8‣ §eSmoldering Ember §8- §63,000mB",
+                        "   §8‣ §bBlazing Bucket §8- §610,000mB ",
                         "   §8‣ §dMagma Bucket §8- §620,000mB",
                         "   §8‣ §cPlasma Bucket §8- §650,000mB",
                         ""

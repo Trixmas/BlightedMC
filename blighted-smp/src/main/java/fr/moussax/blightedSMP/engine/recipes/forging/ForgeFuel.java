@@ -22,8 +22,8 @@ public final class ForgeFuel {
         FORGE_FUELS.put("vanilla:MAGMA_BLOCK", 40);
         FORGE_FUELS.put("vanilla:BLAZE_ROD", 200);
         FORGE_FUELS.put("vanilla:LAVA_BUCKET", 1_000);
-        FORGE_FUELS.put("ENCHANTED_COAL", 3_000);
-        FORGE_FUELS.put("ENCHANTED_LAVA_BUCKET", 10_000);
+        FORGE_FUELS.put("SMOLDERING_EMBER", 3_000);
+        FORGE_FUELS.put("BLAZING_BUCKET", 10_000);
         FORGE_FUELS.put("MAGMA_BUCKET", 20_000);
         FORGE_FUELS.put("PLASMA_BUCKET", 50_000);
     }
