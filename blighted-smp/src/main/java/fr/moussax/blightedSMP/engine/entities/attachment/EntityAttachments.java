@@ -60,6 +60,8 @@ public interface EntityAttachments {
     /** Removes every tracked subordinate. Safe to call repeatedly. */
     void removeSubordinates();
 
-    /** Plays the hurt animation and clears velocity on the other living parts of the composite entity. */
+    /**
+     * Plays the hurt animation and clears velocity on the other living parts of the composite entity.
+     */
     void playPartHurtAnimations(Entity hitEntity);
 }

@@ -16,12 +16,12 @@ import java.util.Locale;
  * Administrative testing command providing test suites and debug routines
  * such as the Blight Infusion cinematic.
  */
-@CommandArgument(position = 0, suggestions = {"cinematic", "lore", "corruption"})
+@CommandArgument(position = 0, suggestions = {"cinematic", "corruption"})
 @CommandArgument(position = 1, path = {"cinematic"}, suggestions = {"$players"})
 @CommandArgument(position = 1, path = {"corruption"}, suggestions = {"$corruption_affixes"})
 public final class TestCommand extends AdminCommand {
 
-    private static final String USAGE = "Usage: /test cinematic [player], /test lore, or /test corruption <affix> [tier]";
+    private static final String USAGE = "Usage: /test cinematic [player], or /test corruption <affix> [tier]";
     private static final String CORRUPTION_PREFIX = "CORRUPTION_";
 
     @Override
@@ -35,7 +35,6 @@ public final class TestCommand extends AdminCommand {
 
         return switch (action) {
             case "cinematic" -> handleCinematic(player, args);
-            case "lore" -> handleLore(player);
             case "corruption" -> spawnCorruptionDummy(player, args);
             default -> {
                 Messenger.warn(player, "Unknown test action '%s'. %s".formatted(args[0], USAGE));
@@ -101,15 +100,6 @@ public final class TestCommand extends AdminCommand {
         }
 
         new FirstJoinCinematic(BlightedSMP.getInstance(), target).start();
-        return true;
-    }
-
-    private boolean handleLore(Player player) {
-        player.sendMessage("");
-        player.sendMessage("");
-        player.sendMessage(" §7Cold silk weighs down your brow, blinding the edges of your vision. In your left hand, an ancient spine of parchment rests motionless. §3The Blight didn't kill you. It claimed you.");
-        player.sendMessage("");
-        player.sendMessage("");
         return true;
     }
 }
