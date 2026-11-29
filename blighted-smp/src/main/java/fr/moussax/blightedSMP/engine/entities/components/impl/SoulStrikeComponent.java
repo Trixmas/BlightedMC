@@ -1,12 +1,10 @@
 package fr.moussax.blightedSMP.engine.entities.components.impl;
 
-import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
-import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -19,33 +17,29 @@ import java.util.UUID;
 public final class SoulStrikeComponent extends SoulCorruptionComponent {
 
     public static final String ID = "CORRUPTION_SOUL_STRIKE";
-    private static final int CHARGE_WINDOW_TICKS = 80;
-    private static final int EXPIRE_TICKS = 140;
-    private static final double BONUS_PER_SECOND = 0.25;
-    private static final double MAX_HEALTH_EXECUTE_RATIO = 0.04;
+    private static final int RAMP_TICKS = 70;
+    private static final int EXPIRE_TICKS = 100;
+    private static final int MIN_TRIGGER_TICKS = 10;
 
-    private static final Color SOUL_CYAN = Color.fromRGB(0, 220, 220);
     private static final Particle.DustTransition BRAND_DUST =
-            new Particle.DustTransition(Color.fromRGB(160, 245, 255), Color.fromRGB(0, 195, 225), 1.0f);
-    private static final Particle.DustTransition DETONATE_PLASMA =
-            new Particle.DustTransition(Color.fromRGB(230, 255, 255), SOUL_CYAN, 1.65f);
-    private static final Particle.DustOptions SLASH_CORE =
-            new Particle.DustOptions(Color.fromRGB(240, 255, 255), 1.15f);
+            new Particle.DustTransition(Color.fromRGB(160, 245, 255), Color.fromRGB(0, 195, 225), 0.90f);
+    private static final Particle.DustOptions SPARK_CORE =
+            new Particle.DustOptions(Color.fromRGB(240, 255, 255), 0.85f);
 
+    private final double maxBonusMultiplier;
     private @Nullable UUID markedTargetId;
     private int markedTick;
     private int baselineRegenTicks;
     private boolean maxChargeNotified;
-    private boolean detonatedThisHit;
 
     public SoulStrikeComponent(int tier) {
         super(ID, tier);
+        maxBonusMultiplier = 0.5 + 1.0 * this.tier;
     }
 
     @Override
     public void onDestroy(LivingEntity entity) {
         clearMark();
-        detonatedThisHit = false;
     }
 
     @Override
@@ -81,17 +75,19 @@ public final class SoulStrikeComponent extends SoulCorruptionComponent {
     }
 
     @Override
+    public void onDamageTaken(BlightedEntity owner, EntityDamageEvent event) {
+    }
+
+    @Override
     public void onDealDamage(BlightedEntity owner, EntityDamageByEntityEvent event) {
-        detonatedThisHit = false;
         if (!isWeaponHit(event) || !(event.getEntity() instanceof LivingEntity target)) return;
         if (!target.getUniqueId().equals(markedTargetId)) return;
 
         var entity = owner.getEntity();
         var elapsed = Math.max(0, entity.getTicksLived() - markedTick);
         clearMark();
-        detonatedThisHit = true;
 
-        if (elapsed < 10) return;
+        if (elapsed < MIN_TRIGGER_TICKS) return;
 
         if (target instanceof Player player && player.isBlocking()) {
             var center = target.getLocation().add(0, target.getHeight() * 0.55, 0);
@@ -102,24 +98,16 @@ public final class SoulStrikeComponent extends SoulCorruptionComponent {
             return;
         }
 
-        var seconds = Math.min(CHARGE_WINDOW_TICKS, elapsed) / 20.0;
-        var intensity = seconds / (CHARGE_WINDOW_TICKS / 20.0);
-        var multiplier = 1.0 + (BONUS_PER_SECOND * tier * seconds);
+        var intensity = currentIntensity(elapsed);
+        var curve = Math.pow(intensity, 1.5);
+        var multiplier = 1.0 + maxBonusMultiplier * curve;
 
-        var maxHealthAttr = target.getAttribute(Attribute.MAX_HEALTH);
-        var maxHealth = maxHealthAttr != null ? maxHealthAttr.getValue() : 20.0;
-        var executeBonus = maxHealth * MAX_HEALTH_EXECUTE_RATIO * tier * intensity;
-
-        event.setDamage(event.getDamage() * multiplier + executeBonus);
-        playDetonationEffects(entity, target, intensity);
+        event.setDamage(event.getDamage() * multiplier);
+        playDetonationEffects(target, elapsed, intensity);
     }
 
     @Override
     public void afterDealDamage(BlightedEntity owner, EntityDamageEvent event) {
-        if (detonatedThisHit) {
-            detonatedThisHit = false;
-            return;
-        }
         if (!isWeaponHit(event) || !(event.getEntity() instanceof LivingEntity target) || !owner.isAlive()) return;
         if (event.getDamage() <= 0) return;
         if (target instanceof Player player && (!isCombatPlayer(player) || player.isBlocking())) return;
@@ -129,36 +117,26 @@ public final class SoulStrikeComponent extends SoulCorruptionComponent {
         baselineRegenTicks = currentRegenDuration(target);
         maxChargeNotified = false;
 
-        var center = target.getLocation().add(0, target.getHeight() * 0.55, 0);
+        var waist = target.getLocation().add(0, target.getHeight() * 0.25, 0);
+        var radius = target.getWidth() * 0.5 + 0.34;
         var world = target.getWorld();
-        world.playSound(center, Sound.BLOCK_SCULK_CHARGE, 0.85f, 0.70f);
-        world.playSound(center, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.85f, 0.85f);
-        world.spawnParticle(Particle.SCULK_SOUL, center, 4, 0.18, 0.18, 0.18, 0.04);
-    }
 
-    @Override
-    public void onDamageTaken(BlightedEntity owner, EntityDamageEvent event) {
-        if (markedTargetId == null || event.getFinalDamage() <= 0) return;
-        var attacker = event.getDamageSource().getCausingEntity();
-        if (attacker == null || !markedTargetId.equals(attacker.getUniqueId())) return;
+        world.playSound(waist, Sound.BLOCK_SCULK_CHARGE, 0.80f, 0.75f);
+        world.playSound(waist, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.80f, 0.90f);
 
-        // Striking the mob while branded vents the stored soul charge back onto the mob (1.4x punish)
-        event.setDamage(1.4 * event.getDamage());
-        clearMark();
-
-        var entity = owner.getEntity();
-        var center = entity.getLocation().add(0, entity.getHeight() * 0.55, 0);
-        var world = entity.getWorld();
-        world.playSound(center, Sound.BLOCK_SCULK_BREAK, 1.0f, 0.80f);
-        world.playSound(center, Sound.ENTITY_WARDEN_TENDRIL_CLICKS, 0.95f, 1.15f);
-        world.spawnParticle(Particle.SCULK_CHARGE_POP, center, 8, 0.24, 0.24, 0.24, 0.04);
+        for (var node = 0; node < 4; node++) {
+            var angle = node * (Math.PI / 2.0);
+            var point = waist.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 2, 0.04, 0.04, 0.04, 0, BRAND_DUST);
+        }
     }
 
     private void renderBrandAura(LivingEntity target, int elapsed) {
         var world = target.getWorld();
-        var charge = Math.clamp(elapsed / (double) CHARGE_WINDOW_TICKS, 0.0, 1.0);
+        var charge = currentIntensity(elapsed);
+
         var height = target.getHeight() * (0.25 + 0.65 * charge);
-        var radius = target.getWidth() * 0.5 + 0.35 - (0.12 * charge);
+        var radius = target.getWidth() * 0.5 + 0.34 - (0.10 * charge);
         var baseAngle = Math.toRadians(elapsed * (8.0 + 10.0 * charge));
         var center = target.getLocation().add(0, height, 0);
 
@@ -168,90 +146,80 @@ public final class SoulStrikeComponent extends SoulCorruptionComponent {
             world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0, BRAND_DUST);
         }
 
+        var omenInterval = charge >= 1.0 ? 8 : 14;
+        if (elapsed > 0 && elapsed % omenInterval == 0) {
+            var omenOffset = radius + 0.06;
+            var omenPos = center.clone().add(
+                    Math.cos(baseAngle) * omenOffset,
+                    0.12,
+                    Math.sin(baseAngle) * omenOffset
+            );
+            world.spawnParticle(Particle.TRIAL_OMEN, omenPos, 1, 0.04, 0.06, 0.04, 0.01);
+        }
+
+        if (elapsed > 0 && elapsed % 15 == 0 && charge < 1.0) {
+            var pulsePitch = 0.75f + 0.65f * (float) charge;
+            world.playSound(center, Sound.BLOCK_SCULK_CHARGE, 0.50f, pulsePitch);
+        }
+
         if (charge >= 1.0) {
-            var crown = target.getLocation().add(0, target.getHeight() + 0.22, 0);
-            world.spawnParticle(Particle.TRIAL_OMEN, crown, 1, 0.12, 0.08, 0.12, 0.01);
+            var crown = target.getLocation().add(0, target.getHeight() + 0.24, 0);
+            world.spawnParticle(Particle.DUST, crown, 1, 0.08, 0.02, 0.08, 0, SPARK_CORE);
             if (!maxChargeNotified) {
                 maxChargeNotified = true;
-                world.playSound(crown, Sound.ENTITY_WARDEN_HEARTBEAT, 0.95f, 1.15f);
-                world.playSound(crown, Sound.BLOCK_SCULK_CHARGE, 0.95f, 1.10f);
+                world.playSound(crown, Sound.ENTITY_WARDEN_HEARTBEAT, 0.90f, 1.15f);
+                world.playSound(crown, Sound.BLOCK_SCULK_CHARGE, 0.85f, 1.35f);
             }
         }
     }
 
-    private void playDetonationEffects(LivingEntity attacker, LivingEntity target, double intensity) {
+    private void playDetonationEffects(LivingEntity target, int elapsed, double intensity) {
         var world = target.getWorld();
         var feet = target.getLocation().clone();
-        var center = feet.clone().add(0, target.getHeight() * 0.55, 0);
+        var torso = feet.clone().add(0, target.getHeight() * 0.55, 0);
         var floatIntensity = (float) intensity;
 
-        var slamVolume = 1.45f + 0.35f * floatIntensity;
-        var boomVolume = 0.65f + 0.30f * floatIntensity;
-        var crunchVolume = 0.85f + 0.30f * floatIntensity;
+        var impactVol = 0.65f + 0.75f * floatIntensity;
+        var impactPitch = 0.90f - 0.30f * floatIntensity;
+        var popVol = 0.60f + 0.50f * floatIntensity;
+        var popPitch = 0.90f + 0.35f * floatIntensity;
 
-        world.playSound(center, Sound.ENTITY_WARDEN_ATTACK_IMPACT, slamVolume, 0.50f);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, boomVolume, 0.50f);
-        world.playSound(center, Sound.ENTITY_IRON_GOLEM_DAMAGE, crunchVolume, 0.50f);
-        world.playSound(center, Sound.BLOCK_SCULK_CATALYST_BLOOM, 1.25f, 0.55f);
-
-        if (target instanceof Player victim) {
-            var ears = victim.getLocation();
-            victim.playSound(ears, Sound.ENTITY_WARDEN_ATTACK_IMPACT, slamVolume, 0.50f);
-            victim.playSound(ears, Sound.ENTITY_GENERIC_EXPLODE, boomVolume, 0.50f);
+        world.playSound(torso, Sound.ENTITY_WARDEN_ATTACK_IMPACT, impactVol, impactPitch);
+        world.playSound(torso, Sound.BLOCK_SCULK_CATALYST_BLOOM, popVol, popPitch);
+        if (intensity >= 0.35) {
+            world.playSound(torso, Sound.ENTITY_WARDEN_SONIC_BOOM, 0.25f + 0.35f * floatIntensity, 1.55f - 0.25f * floatIntensity);
         }
 
-        world.spawnParticle(Particle.FLASH, center, 1, 0, 0, 0, 0, SOUL_CYAN);
-        world.spawnParticle(Particle.SCULK_CHARGE_POP, center, 14, 0.28, 0.35, 0.28, 0.05);
+        var brandHeight = target.getHeight() * (0.25 + 0.65 * intensity);
+        var brandRadius = target.getWidth() * 0.5 + 0.34 - (0.10 * intensity);
+        var baseAngle = Math.toRadians(elapsed * (8.0 + 10.0 * intensity));
+        var brandCenter = feet.clone().add(0, brandHeight, 0);
 
-        var pillarHeight = target.getHeight() + 0.85;
-        for (var step = 0; step < 10; step++) {
-            var y = (step / 9.0) * pillarHeight;
-            var point = feet.clone().add(0, y, 0);
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 2, 0.12, 0.04, 0.12, 0, DETONATE_PLASMA);
-            if (step % 2 == 0) {
-                world.spawnParticle(Particle.SOUL_FIRE_FLAME, point, 2, 0.14, 0.05, 0.14, 0.03);
+        for (var node = 0; node < 4; node++) {
+            var angle = baseAngle + node * (Math.PI / 2.0);
+            var nodePos = brandCenter.clone().add(Math.cos(angle) * brandRadius, 0, Math.sin(angle) * brandRadius);
+            var inward = torso.toVector().subtract(nodePos.toVector());
+            if (inward.lengthSquared() > 1e-6) {
+                inward.normalize();
+                world.spawnParticle(Particle.SCULK_SOUL, nodePos, 0, inward.getX(), inward.getY(), inward.getZ(), 0.20 + 0.10 * intensity);
             }
         }
 
-        var forward = center.toVector().subtract(attacker.getLocation().toVector()).setY(0);
-        if (forward.lengthSquared() == 0) {
-            forward = attacker.getLocation().getDirection().setY(0);
-        }
-        forward.normalize();
-        var right = new org.bukkit.util.Vector(-forward.getZ(), 0, forward.getX());
-        var slashSpan = 0.85 + 0.35 * intensity;
+        var popCount = 3 + (int) Math.round(5 * intensity);
+        world.spawnParticle(Particle.SCULK_CHARGE_POP, torso, popCount, 0.14, 0.18, 0.14, 0.04);
 
-        for (var i = -5; i <= 5; i++) {
-            var t = i / 5.0;
-            var slashA = center.clone()
-                    .add(right.clone().multiply(t * slashSpan))
-                    .add(0, t * slashSpan * 0.75, 0);
-            var slashB = center.clone()
-                    .add(right.clone().multiply(t * slashSpan))
-                    .add(0, -t * slashSpan * 0.75, 0);
+        if (intensity < 0.35) return;
 
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, slashA, 1, 0, 0, 0, 0, DETONATE_PLASMA);
-            world.spawnParticle(Particle.DUST, slashA, 1, 0, 0, 0, 0, SLASH_CORE);
-            if (intensity >= 0.5) {
-                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, slashB, 1, 0, 0, 0, 0, DETONATE_PLASMA);
+        var speed = 0.14 + 0.12 * intensity;
+        for (var i = 0; i < 4; i++) {
+            var angle = baseAngle + i * (Math.PI / 2.0);
+            var dx = Math.cos(angle);
+            var dz = Math.sin(angle);
+            world.spawnParticle(Particle.SCULK_SOUL, torso, 0, dx, 0.08 * intensity, dz, speed);
+            if (intensity >= 0.65) {
+                world.spawnParticle(Particle.SOUL_FIRE_FLAME, torso, 0, dx, 0.05, dz, speed * 0.8);
             }
         }
-
-        Bukkit.getScheduler().runTaskLater(BlightedSMP.getInstance(), () -> {
-            if (!world.equals(center.getWorld())) return;
-            var wavePoints = 16;
-            var startRadius = 0.45;
-            for (var point = 0; point < wavePoints; point++) {
-                var angle = point * Math.TAU / wavePoints;
-                var horizontal = Math.cos(angle);
-                var depth = Math.sin(angle);
-                var origin = center.clone().add(startRadius * horizontal, -0.15, startRadius * depth);
-                world.spawnParticle(Particle.SCULK_SOUL, origin, 0, horizontal, 0.04, depth, 0.26 + 0.10 * intensity);
-                if (point % 2 == 0) {
-                    world.spawnParticle(Particle.SOUL_FIRE_FLAME, origin, 0, horizontal, 0.05, depth, 0.18);
-                }
-            }
-        }, 2L);
     }
 
     private void playCleanseEffects(LivingEntity target) {
@@ -261,13 +229,15 @@ public final class SoulStrikeComponent extends SoulCorruptionComponent {
         world.spawnParticle(Particle.SCULK_SOUL, center, 6, 0.25, 0.25, 0.25, 0.05);
     }
 
+    private double currentIntensity(int elapsed) {
+        return Math.clamp(elapsed / (double) RAMP_TICKS, 0.0, 1.0);
+    }
+
     private boolean hasNewRegeneration(LivingEntity target) {
         var current = currentRegenDuration(target);
-        if (current <= 0) {
-            baselineRegenTicks = 0;
-            return false;
-        }
-        return current > baselineRegenTicks;
+        var isRefreshed = current > baselineRegenTicks;
+        baselineRegenTicks = Math.max(0, current);
+        return isRefreshed;
     }
 
     private static int currentRegenDuration(LivingEntity target) {
