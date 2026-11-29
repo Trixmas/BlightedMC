@@ -8,7 +8,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.Objects;
 
 /**
- * Registers command executors and tab completers declared in {@code plugin.yml}.
+ * Registers executors for commands declared in {@code plugin.yml}.
  */
 public final class CommandRegistrar {
 
@@ -21,11 +21,9 @@ public final class CommandRegistrar {
     }
 
     /**
-     * Registers an executor and automatically installs annotation-driven tab
-     * completion when its class declares {@link CommandArgument} entries.
+     * Installs the executor and uses its {@link CommandArgument} rules for tab completion when declared.
+     * Otherwise uses the executor's own {@link TabCompleter} if it implements one.
      *
-     * @param commandName command name declared in {@code plugin.yml}
-     * @param executor    executor handling the command
      * @throws IllegalArgumentException when the command is not declared
      */
     public void register(String commandName, CommandExecutor executor) {

@@ -6,15 +6,12 @@ import org.jspecify.annotations.NonNull;
 /**
  * Contains the text submitted through a sign input menu.
  *
- * @param player player who submitted the input
- * @param lines submitted sign lines
+ * @param lines the submitted array shared with later callbacks. Treat it as read-only.
  */
 public record SignInputResult(@NonNull Player player, String @NonNull [] lines) {
 
     /**
-     * Returns the first submitted line.
-     *
-     * @return first line, or an empty string if unavailable
+     * Returns the first submitted line, or an empty string if unavailable.
      */
     public String getFirstLine() {
         return getLine(0);
@@ -23,7 +20,7 @@ public record SignInputResult(@NonNull Player player, String @NonNull [] lines) 
     /**
      * Returns the submitted line at the specified index.
      *
-     * @param index line index
+     * @param index zero-based line index
      * @return line content, or an empty string if the index is invalid or the submitted line is null
      */
     public String getLine(int index) {

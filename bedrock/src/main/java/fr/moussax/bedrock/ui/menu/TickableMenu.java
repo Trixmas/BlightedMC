@@ -5,9 +5,8 @@ import org.bukkit.entity.Player;
 /**
  * Opt-in for menus that require periodic updates while open.
  *
- * <p>Implementations should update individual slots via
- * {@link Menu#setSlotItem(int, org.bukkit.inventory.ItemStack)} rather than
- * calling {@link Menu#refresh()} to avoid rebuilding the menu on every tick.</p>
+ * <p>Update individual slots with {@link Menu#setSlotItem(int, org.bukkit.inventory.ItemStack)}
+ * to avoid rebuilding the entire menu with {@link Menu#refresh(Player)} on each tick.</p>
  */
 @FunctionalInterface
 public interface TickableMenu {

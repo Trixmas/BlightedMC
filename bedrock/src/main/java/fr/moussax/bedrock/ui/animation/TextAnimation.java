@@ -26,11 +26,12 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * High-performance, flicker-free text animation engine for Minecraft user interfaces.
+ * Frame sequences for action bars, titles, and custom consumers.
+ * Start playback on the server thread. Action bar and title playback each suspend regular
+ * rendering on their own channel while the animation runs.
  *
- * <p>Supports sequenced frame animations across multiple UI channels including Action Bars,
- * Titles, Subtitles, and custom UI consumers. Eliminates visual stutter and client opacity resets
- * through in-place packet updates and automatic background HUD suspension during playback.</p>
+ * <p>Overloads without a plugin use the action bar service's owner, then the title service's owner,
+ * then {@link PluginContext}.</p>
  */
 public final class TextAnimation {
 
@@ -621,44 +622,35 @@ public final class TextAnimation {
     }
 
     /**
-     * Plays this text animation on the target player's action bar.
+     * Plays on the action bar.
      *
-     * @param player target player
-     * @return the running playback handle
+     * @see #playActionbar(Plugin, Player, Runnable)
      */
     public Playback playActionbar(@NonNull Player player) {
         return playActionbar(player, null);
     }
 
     /**
-     * Plays this text animation on the target player's action bar with a completion callback.
+     * Plays on the action bar with a completion callback.
      *
-     * @param player          target player
-     * @param extraOnComplete additional action executed upon completion
-     * @return the running playback handle
+     * @see #playActionbar(Plugin, Player, Runnable)
      */
     public Playback playActionbar(@NonNull Player player, @Nullable Runnable extraOnComplete) {
         return playActionbar(resolvePlugin(), player, extraOnComplete);
     }
 
     /**
-     * Plays this text animation on the target player's action bar using the specified plugin for scheduling.
-     *
-     * @param plugin owning plugin
-     * @param player target player
-     * @return the running playback handle
+     * @see #playActionbar(Plugin, Player, Runnable)
      */
     public Playback playActionbar(@NonNull Plugin plugin, @NonNull Player player) {
         return playActionbar(plugin, player, null);
     }
 
     /**
-     * Plays this text animation on the target player's action bar using the specified plugin and completion callback.
+     * Cancels any previous action bar playback for this player and starts this sequence.
      *
-     * @param plugin          owning plugin
-     * @param player          target player
-     * @param extraOnComplete additional action executed upon completion
-     * @return the running playback handle
+     * @param extraOnComplete optional callback, invoked immediately if the player is offline
+     * @return the playback handle, or {@code null} if the player is offline
      */
     public Playback playActionbar(@NonNull Plugin plugin, @NonNull Player player, @Nullable Runnable extraOnComplete) {
         Objects.requireNonNull(plugin, "plugin cannot be null");
@@ -860,44 +852,35 @@ public final class TextAnimation {
     }
 
     /**
-     * Plays this text animation on the target player as an in-place title sequence.
+     * Plays as a title.
      *
-     * @param player target player
-     * @return the running playback handle
+     * @see #playTitle(Plugin, Player, Runnable)
      */
     public Playback playTitle(@NonNull Player player) {
         return playTitle(player, null);
     }
 
     /**
-     * Plays this text animation on the target player as a title sequence with a completion callback.
+     * Plays as a title with a completion callback.
      *
-     * @param player          target player
-     * @param extraOnComplete additional action executed upon completion
-     * @return the running playback handle
+     * @see #playTitle(Plugin, Player, Runnable)
      */
     public Playback playTitle(@NonNull Player player, @Nullable Runnable extraOnComplete) {
         return playTitle(resolvePlugin(), player, extraOnComplete);
     }
 
     /**
-     * Plays this text animation on the target player as a title sequence using the specified plugin for scheduling.
-     *
-     * @param plugin owning plugin
-     * @param player target player
-     * @return the running playback handle
+     * @see #playTitle(Plugin, Player, Runnable)
      */
     public Playback playTitle(@NonNull Plugin plugin, @NonNull Player player) {
         return playTitle(plugin, player, null);
     }
 
     /**
-     * Plays this text animation on the target player as a title sequence using the specified plugin and completion callback.
+     * Cancels any previous title playback for this player and starts this sequence.
      *
-     * @param plugin          owning plugin
-     * @param player          target player
-     * @param extraOnComplete additional action executed upon completion
-     * @return the running playback handle
+     * @param extraOnComplete optional callback, invoked immediately if the player is offline
+     * @return the playback handle, or {@code null} if the player is offline
      */
     public Playback playTitle(@NonNull Plugin plugin, @NonNull Player player, @Nullable Runnable extraOnComplete) {
         Objects.requireNonNull(plugin, "plugin cannot be null");
@@ -1108,23 +1091,14 @@ public final class TextAnimation {
     }
 
     /**
-     * Plays this text animation dispatching each rendered frame to a custom consumer.
-     *
-     * @param player        target player
-     * @param frameConsumer consumer receiving each frame during playback
-     * @return the running Bukkit task handle
+     * @see #play(Plugin, Player, BiConsumer, Runnable)
      */
     public BukkitTask play(@NonNull Player player, @NonNull BiConsumer<Player, Frame> frameConsumer) {
         return play(player, frameConsumer, null);
     }
 
     /**
-     * Plays this text animation dispatching each rendered frame to a custom consumer with completion callback.
-     *
-     * @param player          target player
-     * @param frameConsumer   consumer receiving each frame during playback
-     * @param extraOnComplete action executed upon completion
-     * @return the running Bukkit task handle
+     * @see #play(Plugin, Player, BiConsumer, Runnable)
      */
     public BukkitTask play(
             @NonNull Player player,
@@ -1135,13 +1109,9 @@ public final class TextAnimation {
     }
 
     /**
-     * Plays this text animation dispatching each rendered frame to a custom consumer using the specified plugin.
+     * Delivers the first frame to the consumer immediately and schedules further frames at the configured interval.
      *
-     * @param plugin          owning plugin
-     * @param player          target player
-     * @param frameConsumer   consumer receiving each frame during playback
-     * @param extraOnComplete action executed upon completion
-     * @return the running Bukkit task handle
+     * @return the scheduled task, or {@code null} if playback schedules no task
      */
     public BukkitTask play(
             @NonNull Plugin plugin,

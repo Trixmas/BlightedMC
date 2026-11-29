@@ -378,9 +378,8 @@ public final class Bossbar {
     }
 
     /**
-     * Forces an immediate render for a player instead of waiting for the next periodic pass.
-     *
-     * @param player target player
+     * Requests a render using {@link BossbarService#renderPlayer(Player)}.
+     * Calls from other threads queue the render on the server thread.
      */
     public static void update(@NonNull Player player) {
         service().renderPlayer(player);

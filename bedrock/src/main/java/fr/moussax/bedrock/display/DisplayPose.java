@@ -8,7 +8,8 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.NonNull;
 
 /**
- * Immutable model pose relative to a display entity's origin.
+ * Immutable model pose relative to a display entity's origin. Construction and accessors
+ * copy the supplied vectors and quaternion.
  *
  * @param position model center in blocks relative to the entity origin
  * @param rotation unit quaternion for rotation about the model center
@@ -21,19 +22,16 @@ public record DisplayPose(@NonNull Vector3f position, @NonNull Quaternionf rotat
         scale = new Vector3f(scale);
     }
 
-    /** Returns a copy of the model center relative to the display origin. */
     @Override
     public Vector3f position() {
         return new Vector3f(position);
     }
 
-    /** Returns a copy of the rotation about the model center. */
     @Override
     public Quaternionf rotation() {
         return new Quaternionf(rotation);
     }
 
-    /** Returns a copy of the scale along each model axis. */
     @Override
     public Vector3f scale() {
         return new Vector3f(scale);

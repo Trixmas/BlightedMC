@@ -76,14 +76,6 @@ public final class BlightedPlayer {
     private int lowHealthExposureTicks = 0;
     private int beatCount = 0;
 
-    /**
-     * Constructs a player context for an online Bukkit player.
-     *
-     * <p>This constructor is private; instances are instantiated exclusively through
-     * {@link #get(Player)} to ensure registration in the active players map.</p>
-     *
-     * @param player player represented by this context
-     */
     private BlightedPlayer(Player player) {
         this.player = player;
         this.playerId = player.getUniqueId();
@@ -224,10 +216,11 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Retrieves the player context associated with a Bukkit player.
+     * Returns the context for an online player. A new session replaces any previous
+     * context for the same id and loads the player's saved resources.
      *
-     * @param player player whose context to retrieve
-     * @return registered player context, or {@code null} if no context exists
+     * @return the session context, or {@code null} if the player is null or offline
+     * @see #get(UUID)
      */
     public static BlightedPlayer get(Player player) {
         if (player == null || !player.isOnline()) return null;
@@ -243,10 +236,9 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Retrieves the active player context associated with a player UUID.
+     * Looks up an existing context by player id.
      *
-     * @param uuid unique identifier of the player
-     * @return registered player context, or {@code null} if not found
+     * @return the registered context, or {@code null} if the id is null or unregistered
      */
     public static BlightedPlayer get(UUID uuid) {
         if (uuid == null) return null;

@@ -27,8 +27,9 @@ import java.util.function.Consumer;
 /**
  * Client-side virtual sign prompt for collecting player text input.
  *
- * <p>Displays a sign editor client-side without altering the server world, restores the original block
- * upon submission, and manages input callbacks and cancellation handling.</p>
+ * <p>Open prompts on the server thread with a bound {@link PluginContext}. The sign is
+ * shown only to the player. On submission, the real block state is sent before callbacks
+ * are scheduled on the server thread. Disconnecting discards the session.</p>
  */
 public final class SignInput {
 
@@ -100,11 +101,6 @@ public final class SignInput {
         }
     }
 
-    /**
-     * Starts building a custom sign input prompt.
-     *
-     * @return a new sign input builder
-     */
     @NonNull
     public static Builder builder() {
         return new Builder();
@@ -169,29 +165,19 @@ public final class SignInput {
     }
 
     /**
-     * Returns the configured initial lines for this sign input.
-     *
-     * @return copy of the initial sign lines
+     * Returns a copy of the initial sign lines.
      */
     public String[] lines() {
         return lines.clone();
     }
 
-    /**
-     * Returns the line index configured to collect user input.
-     *
-     * @return input line index
-     */
+    /** Returns the zero-based line index used to decide between submit and cancel. */
     public int inputLine() {
         return inputLine;
     }
 
     /**
-     * Opens the sign editor for a player.
-     *
-     * <p>A client-side fake sign is dispatched above the player without altering the server world.</p>
-     *
-     * @param player player entering text
+     * Sends a client-side sign and opens its editor on a later tick if the player is still online.
      */
     public void open(@NonNull Player player) {
         Objects.requireNonNull(player, "player cannot be null");
@@ -228,12 +214,6 @@ public final class SignInput {
         }, 2L);
     }
 
-    /**
-     * Invokes completion callbacks when input is submitted.
-     *
-     * @param player         player who submitted input
-     * @param submittedLines submitted sign lines
-     */
     void handleComplete(@NonNull Player player, String @NonNull [] submittedLines) {
         if (onComplete != null) {
             onComplete.accept(new SignInputResult(player, submittedLines));
@@ -271,10 +251,7 @@ public final class SignInput {
         }
 
         /**
-         * Sets all 4 sign lines explicitly for full visual customization.
-         *
-         * @param lines sign lines (up to 4)
-         * @return this builder
+         * Copies the first four supplied lines. Missing lines are blank.
          */
         @NonNull
         public Builder lines(@NonNull String... lines) {
@@ -285,13 +262,8 @@ public final class SignInput {
         }
 
         /**
-         * Configures a standard Hypixel-style prompt layout.
-         *
-         * <p>Places the input on Line 0 (where client cursor starts), a caret pointer ({@code ^^^^^^^^^^^^^^^})
-         * on Line 1, and optional instruction text on Lines 2 and 3.</p>
-         *
-         * @param instructions instruction lines displayed on Lines 2 and 3
-         * @return this builder
+         * Resets the input to the first line, puts a pointer on the second,
+         * and uses up to two instructions on the remaining lines.
          */
         @NonNull
         public Builder prompt(@NonNull String... instructions) {
@@ -306,10 +278,9 @@ public final class SignInput {
         }
 
         /**
-         * Sets the line index expected to contain user input. Defaults to 0.
+         * Chooses which zero-based line is passed to the submission callback. Defaults to zero.
          *
-         * @param index line index between 0 and 3
-         * @return this builder
+         * @throws IllegalArgumentException if the index is outside 0 through 3
          */
         @NonNull
         public Builder inputLine(int index) {
@@ -320,12 +291,7 @@ public final class SignInput {
             return this;
         }
 
-        /**
-         * Configures whether the front or back side of the sign is opened.
-         *
-         * @param frontSide {@code true} for front side, {@code false} for back side
-         * @return this builder
-         */
+        /** Defaults to the front side. */
         @NonNull
         public Builder frontSide(boolean frontSide) {
             this.frontSide = frontSide;
@@ -333,11 +299,7 @@ public final class SignInput {
         }
 
         /**
-         * Configures a callback invoked when non-empty input is submitted.
-         * The string received is automatically trimmed.
-         *
-         * @param onSubmit callback receiving player and trimmed input
-         * @return this builder
+         * Receives the trimmed input when it contains text.
          */
         @NonNull
         public Builder onSubmit(@NonNull BiConsumer<Player, String> onSubmit) {
@@ -346,10 +308,7 @@ public final class SignInput {
         }
 
         /**
-         * Configures a callback invoked when input is cancelled (e.g. submitted empty or aborted).
-         *
-         * @param onCancel cancellation callback
-         * @return this builder
+         * Receives the player when a submitted input line is empty after trimming.
          */
         @NonNull
         public Builder onCancel(@NonNull Consumer<Player> onCancel) {
@@ -358,10 +317,9 @@ public final class SignInput {
         }
 
         /**
-         * Reopens the specified menu if input is cancelled or submitted empty.
+         * Replaces the empty-input callback with menu navigation.
          *
-         * @param menu menu to reopen, or closes inventory if {@code null}
-         * @return this builder
+         * @param menu menu to reopen, or {@code null} to close the player's inventory
          */
         @NonNull
         public Builder reopenOnCancel(@Nullable Menu menu) {
@@ -376,10 +334,7 @@ public final class SignInput {
         }
 
         /**
-         * Configures a low-level completion callback receiving raw lines and player.
-         *
-         * @param onComplete raw completion callback
-         * @return this builder
+         * Receives the raw submitted lines before the input is trimmed and routed to a submit or cancel callback.
          */
         @NonNull
         public Builder onComplete(@NonNull Consumer<SignInputResult> onComplete) {

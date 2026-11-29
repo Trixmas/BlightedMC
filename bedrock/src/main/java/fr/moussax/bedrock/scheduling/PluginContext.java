@@ -6,7 +6,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.jspecify.annotations.NonNull;
 
 /**
- * Utility for accessing the main plugin instance and scheduling synchronous tasks.
+ * Holds the plugin that owns tasks scheduled through this class. Bind it before scheduling work.
  */
 public final class PluginContext {
 
@@ -15,18 +15,12 @@ public final class PluginContext {
     private PluginContext() {
     }
 
-    /**
-     * Binds the main plugin instance to this context.
-     *
-     * @param pluginInstance the plugin instance
-     */
+    /** Sets the owner for subsequent tasks, replacing any previous binding. */
     public static void bind(@NonNull Plugin pluginInstance) {
         plugin = pluginInstance;
     }
 
-    /**
-     * Unbinds the current plugin instance from this context.
-     */
+    /** Clears the binding. Previously scheduled tasks remain with their original owner. */
     public static void unbind() {
         plugin = null;
     }
@@ -34,8 +28,7 @@ public final class PluginContext {
     /**
      * Retrieves the bound plugin instance.
      *
-     * @return the bound plugin instance
-     * @throws IllegalStateException if {@link #bind(Plugin)} was never called
+     * @throws IllegalStateException if no plugin is currently bound
      */
     public static Plugin get() {
         if (plugin == null) {
@@ -44,23 +37,12 @@ public final class PluginContext {
         return plugin;
     }
 
-    /**
-     * Schedules a task to run synchronously on the next server tick.
-     *
-     * @param runnable the task to execute
-     * @return the scheduled task handle
-     */
+    /** Schedules a task on the server thread for the next tick. Use the returned handle to cancel it. */
     public static BukkitTask run(@NonNull Runnable runnable) {
         return Bukkit.getScheduler().runTask(get(), runnable);
     }
 
-    /**
-     * Schedules a task to run after a specified number of server ticks.
-     *
-     * @param runnable the task to execute
-     * @param ticks    number of server ticks to wait before execution
-     * @return the scheduled task handle
-     */
+    /** Schedules a task on the server thread after the delay in ticks. Use the returned handle to cancel it. */
     public static BukkitTask delay(@NonNull Runnable runnable, long ticks) {
         return Bukkit.getScheduler().runTaskLater(get(), runnable, ticks);
     }

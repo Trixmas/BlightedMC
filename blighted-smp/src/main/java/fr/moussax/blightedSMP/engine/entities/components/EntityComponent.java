@@ -84,7 +84,10 @@ public interface EntityComponent {
     default void onDealDamage(BlightedEntity owner, EntityDamageByEntityEvent event) {
     }
 
-    /** Observes an accepted hit after mitigation has been calculated and before Spigot applies the damage. */
+    /**
+     * Observes an uncancelled hit at {@code MONITOR}, after mitigation and before Spigot applies damage.
+     * Treat the event as read-only.
+     */
     default void afterDealDamage(BlightedEntity owner, EntityDamageEvent event) {
     }
 

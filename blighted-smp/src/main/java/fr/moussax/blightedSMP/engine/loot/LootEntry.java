@@ -12,25 +12,10 @@ import java.util.Objects;
  */
 public sealed interface LootEntry permits LootEntry.Probabilistic, LootEntry.Weighted {
 
-    /**
-     * Returns the loot result to execute when selected.
-     *
-     * @return loot result
-     */
     LootResult result();
 
-    /**
-     * Returns the condition required for entry eligibility.
-     *
-     * @return eligibility condition
-     */
     LootCondition condition();
 
-    /**
-     * Returns the provider for rolling drop quantities.
-     *
-     * @return amount provider
-     */
     AmountProvider amountProvider();
 
     /**

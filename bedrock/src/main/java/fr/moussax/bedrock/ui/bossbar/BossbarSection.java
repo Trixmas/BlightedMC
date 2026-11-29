@@ -21,11 +21,10 @@ import java.util.function.ToDoubleFunction;
  * A persistent boss bar registered under a unique id, rendered as its own bar for every player
  * for whom it is visible.
  *
- * <p>Unlike action bar sections, boss bar sections are not merged into one string: each visible
- * section is a separate bar, stacked by {@code priority} (lowest first, i.e. topmost).</p>
+ * <p>Each visible section is a separate bar, stacked by ascending {@code priority} from the top.</p>
  *
- * <p>All suppliers and predicates are evaluated on the main thread once per render pass, so they
- * must be cheap and must not block. A {@code null} title hides the bar for that player.</p>
+ * <p>Keep render callbacks fast because they run on the server thread. Visibility is checked first.
+ * A {@code null} title hides the bar and skips the progress and color callbacks.</p>
  *
  * <pre>{@code
  * Bossbar.register(plugin, BossbarSection.builder("ancient-knight")
@@ -81,7 +80,7 @@ public record BossbarSection(
     }
 
     /**
-     * Creates an always-visible, white, solid section.
+     * Creates a white, solid section with visibility determined by the title supplier.
      *
      * @param id               unique section identifier
      * @param priority         vertical order (lowest first)

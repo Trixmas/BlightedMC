@@ -13,7 +13,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Owns non-persistent displays visible only to a fixed set of players.
+ * Owns displays for a fixed set of player instances. By default, the displays are non-persistent
+ * and visible only to the supplied viewers.
  * Use on the server thread. Close the group when its owning sequence ends or is interrupted.
  *
  * <pre>{@code
@@ -35,16 +36,14 @@ public final class DisplayGroup implements AutoCloseable {
     }
 
     /**
-     * Creates a group with a snapshot of the viewers. Server thread only.
-     *
-     * @throws IllegalArgumentException if no viewers are supplied
+     * @see #forViewers(Collection)
      */
     public static DisplayGroup forViewers(@NonNull Player... viewers) {
         return forViewers(List.of(viewers));
     }
 
     /**
-     * Creates a group with a snapshot of the viewers. Server thread only.
+     * Captures the supplied viewers at construction.
      *
      * @throws IllegalArgumentException if no viewers are supplied
      */
@@ -57,11 +56,11 @@ public final class DisplayGroup implements AutoCloseable {
     }
 
     /**
-     * Spawns a display and grants visibility to viewers who are online at spawn time.
-     * Normal server entity tracking still applies. Call on the server thread after binding
-     * {@link PluginContext}.
+     * Spawns a display and grants visibility to captured viewers who are online at spawn time.
+     * Normal server entity tracking still applies.
      *
-     * @param configurator optional appearance setup run before the display enters the world
+     * @param configurator optional setup run after the group sets persistence and visibility defaults
+     *                     and before the display enters the world
      * @throws IllegalArgumentException if the location has no world or the display type cannot be spawned
      * @throws IllegalStateException if the group is closed or the plugin context is unbound
      */

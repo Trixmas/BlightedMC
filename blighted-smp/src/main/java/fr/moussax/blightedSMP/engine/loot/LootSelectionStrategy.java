@@ -9,11 +9,8 @@ import java.util.List;
 public interface LootSelectionStrategy {
 
     /**
-     * Selects one or more entries from a list of valid candidates.
-     *
-     * @param validEntries list of eligible entries whose conditions passed
-     * @param context      loot context
-     * @return selected loot entries
+     * Selects zero or more entries from the eligible candidates.
+     * Treat the candidate list as read-only.
      */
     List<LootEntry> select(List<LootEntry> validEntries, LootContext context);
 }

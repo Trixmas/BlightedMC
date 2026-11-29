@@ -197,11 +197,7 @@ public final class SpawningBuilder {
         return condition(SpawnRules.overworldSurfaceHostile());
     }
 
-    /**
-     * Adds Nether hostile monster conditions (non-liquid, light level <= 11).
-     *
-     * @return this builder
-     */
+    /** Adds {@link SpawnRules#netherHostile() the Nether hostile spawn condition}. */
     public SpawningBuilder netherHostile() {
         return condition(SpawnRules.netherHostile());
     }

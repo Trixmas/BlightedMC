@@ -163,11 +163,7 @@ public final class SpawnRules {
         return maxBlockLight(0).and(maxLightLevel(7)).and(skyExposed()).and(notInLiquid());
     }
 
-    /**
-     * Composite condition for Nether hostile monster spawning (non-liquid, light level <= 11).
-     *
-     * @return Nether hostile spawn condition predicate
-     */
+    /** Allows Nether hostile spawning in non-liquid blocks with a block light level of 11 or less. */
     public static SpawnCondition netherHostile() {
         return maxBlockLight(11).and(notInLiquid());
     }

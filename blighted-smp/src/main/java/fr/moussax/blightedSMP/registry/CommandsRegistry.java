@@ -57,14 +57,6 @@ public final class CommandsRegistry {
         registrar.register("test", new TestCommand());
     }
 
-    /**
-     * Creates and configures the shared tab completion suggestion registry.
-     *
-     * <p>The registry exposes dynamic suggestions for online players,
-     * registered custom items, and registered custom entities.</p>
-     *
-     * @return configured tab suggestion registry
-     */
     private static TabSuggestionRegistry createSuggestionRegistry() {
         TabSuggestionRegistry suggestions = new TabSuggestionRegistry();
 

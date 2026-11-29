@@ -13,7 +13,7 @@ import java.util.Collection;
 import java.util.Objects;
 
 /**
- * Fluent builder for constructing and dispatching titles to players.
+ * Builds and sends titles with {@link TimeableTitle#DEFAULT default timing}.
  */
 public final class TitleBuilder {
 
@@ -25,112 +25,55 @@ public final class TitleBuilder {
     TitleBuilder() {
     }
 
-    /**
-     * Sets the main title text.
-     *
-     * @param title text to display in the main title
-     * @return this builder
-     */
+    /** Sets the main title text. Pass {@code null} to clear it. */
     public TitleBuilder title(@Nullable String title) {
         this.title = title != null ? title : "";
         return this;
     }
 
-    /**
-     * Sets the subtitle text.
-     *
-     * @param subtitle text to display below the main title
-     * @return this builder
-     */
+    /** Sets the subtitle text. Pass {@code null} to clear it. */
     public TitleBuilder subtitle(@Nullable String subtitle) {
         this.subtitle = subtitle != null ? subtitle : "";
         return this;
     }
 
-    /**
-     * Sets the timing parameters for this title.
-     *
-     * @param times timing configuration
-     * @return this builder
-     */
     public TitleBuilder times(@NonNull TimeableTitle times) {
         this.times = Objects.requireNonNull(times, "times");
         return this;
     }
 
-    /**
-     * Sets the display timing parameters using server tick counts.
-     *
-     * @param fadeIn  fade-in ticks
-     * @param stay    stay ticks
-     * @param fadeOut fade-out ticks
-     * @return this builder
-     */
+    /** Sets all three durations in server ticks. */
     public TitleBuilder times(int fadeIn, int stay, int fadeOut) {
         return times(TimeableTitle.of(fadeIn, stay, fadeOut));
     }
 
-    /**
-     * Sets the display timing parameters using {@link Duration} values.
-     *
-     * @param fadeIn  fade-in duration
-     * @param stay    stay duration
-     * @param fadeOut fade-out duration
-     * @return this builder
-     */
+    /** Sets all three durations using {@link TimeableTitle#of(Duration, Duration, Duration)}. */
     public TitleBuilder times(@NonNull Duration fadeIn, @NonNull Duration stay, @NonNull Duration fadeOut) {
         return times(TimeableTitle.of(fadeIn, stay, fadeOut));
     }
 
-    /**
-     * Sets a custom stay duration with default fade transitions.
-     *
-     * @param stayDuration duration the title remains visible
-     * @return this builder
-     */
+    /** Sets the stay duration and restores the default fade timings. */
     public TitleBuilder stay(@NonNull Duration stayDuration) {
         return times(TimeableTitle.stay(stayDuration));
     }
 
-    /**
-     * Sets a custom stay duration in server ticks with default fade transitions.
-     *
-     * @param stayTicks ticks the title remains visible
-     * @return this builder
-     */
+    /** Sets the stay duration in server ticks and restores the default fade timings. */
     public TitleBuilder stay(int stayTicks) {
         return times(TimeableTitle.stay(stayTicks));
     }
 
-    /**
-     * Associates a sound to play when this title is displayed.
-     *
-     * @param soundCue sound cue to play
-     * @return this builder
-     */
+    /** Sets a sound cue to start when the title is sent. Pass {@code null} for a silent title. */
     public TitleBuilder sound(@Nullable SoundCue soundCue) {
         this.soundCue = soundCue;
         return this;
     }
 
-    /**
-     * Associates a Bukkit sound with volume 1.0 and pitch 1.0 to play when this title is displayed.
-     *
-     * @param sound sound to play
-     * @return this builder
-     */
+    /** Sets an immediate sound with volume and pitch of 1.0. Pass {@code null} for a silent title. */
     public TitleBuilder sound(@Nullable Sound sound) {
         return sound(sound, 1.0f, 1.0f);
     }
 
-    /**
-     * Associates a Bukkit sound with custom volume and pitch to play when this title is displayed.
-     *
-     * @param sound  sound to play
-     * @param volume sound volume
-     * @param pitch  sound pitch
-     * @return this builder
-     */
+    /** Sets an immediate sound. Pass {@code null} for a silent title. */
     public TitleBuilder sound(@Nullable Sound sound, float volume, float pitch) {
         if (sound == null) {
             this.soundCue = null;

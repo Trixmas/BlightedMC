@@ -192,9 +192,7 @@ public final class BookMenu {
     }
 
     /**
-     * Returns an unmodifiable snapshot of the configured book pages.
-     *
-     * @return list of book pages
+     * Returns an unmodifiable list snapshot. The page instances are shared with the builder.
      */
     public List<BookPage> pages() {
         return List.copyOf(pages);
