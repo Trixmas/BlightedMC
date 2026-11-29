@@ -85,7 +85,7 @@ public final class BlightedQuestListener implements Listener {
         if (lore != null) {
             for (int lineIndex = 0; lineIndex < lore.size(); lineIndex++) {
                 String line = lore.get(lineIndex);
-                if (line.contains("Souls Bound:")) {
+                if (line.startsWith("§8 Souls Bound:")) {
                     lore.set(lineIndex, "§8 Souls Bound: §3" + updatedTrappedSoulsCount + " ☠");
                     break;
                 }

@@ -741,8 +741,8 @@ public final class WorkbenchCinematic {
         if (lore != null) {
             for (var index = 0; index < lore.size(); index++) {
                 var line = lore.get(index);
-                if (line.contains("Souls Bound:") || line.contains("Souls trapped:")) {
-                    lore.set(index, "§8 Souls Bound: §d0 ☠");
+                if (line.startsWith("§8 Souls Bound:") || line.startsWith("§8 Souls trapped:")) {
+                    lore.set(index, "§8 Souls Bound: §30 ☠");
                     break;
                 }
             }

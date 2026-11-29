@@ -140,7 +140,7 @@ public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack>
 
         List<String> lore = meta.getLore();
         if (lore != null) {
-            lore.replaceAll(line -> line.contains("Blight") ? "§8 Blight Sealed: §3" + this.amount + "❖" : line);
+            lore.replaceAll(line -> line.startsWith("§8 Blight Sealed:") ? "§8 Blight Sealed: §3" + this.amount + "❖" : line);
             meta.setLore(lore);
         }
 
