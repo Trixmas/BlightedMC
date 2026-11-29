@@ -331,7 +331,6 @@ public final class KitCommand extends AdminCommand {
                 armorBuilder.addEnchantment(Enchantment.BLAST_PROTECTION, 4);
                 armorBuilder.addEnchantment(Enchantment.PROJECTILE_PROTECTION, 4);
             }
-            bootsBuilder.addEnchantment(Enchantment.FROST_WALKER, 2);
             swordBuilder.addEnchantment(Enchantment.SMITE, 5);
             swordBuilder.addEnchantment(Enchantment.BANE_OF_ARTHROPODS, 5);
             axeBuilder.addEnchantment(Enchantment.SMITE, 5);
