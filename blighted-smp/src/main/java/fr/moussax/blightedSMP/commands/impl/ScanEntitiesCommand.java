@@ -1,25 +1,21 @@
 package fr.moussax.blightedSMP.commands.impl;
 
+import fr.moussax.bedrock.commands.CommandArgument;
 import fr.moussax.bedrock.text.InteractiveMessage;
-import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.blightedSMP.commands.AdminCommand;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 
+import static fr.moussax.bedrock.text.Messenger.inform;
 import static fr.moussax.bedrock.text.Messenger.warn;
 
-/**
- * Administrative scan utility that detects nearby active Blighted creatures,
- * displays their distance, health, and location, and provides a 1-click teleport action.
- */
+@CommandArgument(position = 0, suggestions = {"50", "150", "300", "500", "1000"})
 public final class ScanEntitiesCommand extends AdminCommand {
 
     private static final double DEFAULT_SCAN_RADIUS = 150.0;
@@ -27,78 +23,74 @@ public final class ScanEntitiesCommand extends AdminCommand {
 
     @Override
     protected boolean executeAdmin(Player player, Command command, String label, String[] args) {
-        double radius = DEFAULT_SCAN_RADIUS;
+        var radius = parseRadius(player, args);
+        if (radius == null) return false;
 
-        if (args.length > 0) {
-            try {
-                radius = Double.parseDouble(args[0]);
-            } catch (NumberFormatException _) {
-                warn(player, "Usage: /scan [radius]");
-                return true;
-            }
+        var playerLocation = player.getLocation();
+        var radiusSquared = radius * radius;
 
-            if (radius <= 0) {
-                warn(player, "Radius must be greater than 0.");
-                return true;
-            }
-
-            if (radius > MAX_SCAN_RADIUS) {
-                radius = MAX_SCAN_RADIUS;
-            }
+        record DetectedEntity(BlightedEntity blightedEntity, double distance, Location targetLocation) {
         }
 
-        Location playerLocation = player.getLocation();
-        double radiusSquared = radius * radius;
+        var detected = new ArrayList<DetectedEntity>();
+        for (var blightedEntity : EntityManager.getActiveEntities()) {
+            if (!blightedEntity.isAlive()) continue;
 
-        record DetectedEntity(BlightedEntity blighted, double distance, Location targetLocation) {
-        }
+            var livingEntity = blightedEntity.getEntity();
+            if (livingEntity == null || !livingEntity.getWorld().equals(player.getWorld())) continue;
 
-        List<DetectedEntity> detected = new ArrayList<>();
-
-        for (BlightedEntity blighted : EntityManager.getActiveEntities()) {
-            if (!blighted.isAlive()) continue;
-
-            LivingEntity living = blighted.getEntity();
-            if (living == null || !living.getWorld().equals(player.getWorld())) continue;
-
-            double distanceSquared = living.getLocation().distanceSquared(playerLocation);
+            var distanceSquared = livingEntity.getLocation().distanceSquared(playerLocation);
             if (distanceSquared <= radiusSquared) {
-                detected.add(new DetectedEntity(blighted, Math.sqrt(distanceSquared), living.getLocation()));
+                detected.add(new DetectedEntity(blightedEntity, Math.sqrt(distanceSquared), livingEntity.getLocation()));
             }
         }
 
         detected.sort(Comparator.comparingDouble(DetectedEntity::distance));
 
         if (detected.isEmpty()) {
-            Messenger.warn(player, "No Blighted creatures found within §e" + Math.round(radius) + " §cblocks.");
+            warn(player, "No Blighted creatures found within §e" + Math.round(radius) + " §cblocks.");
             return true;
         }
 
-        player.sendMessage("", "");
-        Messenger.inform(player, " §c§lDEBUG! §eFound §c" + detected.size() + " §ecreatures within §b" + Math.round(radius) + "m§e. ");
-        player.sendMessage("");
+        player.sendMessage(" ");
+        inform(player, "§c§lDEBUG! §eFound §c" + detected.size() + " §ecreatures within §b" + Math.round(radius) + "m§e.");
+        player.sendMessage(" ");
 
-        for (DetectedEntity entry : detected) {
-            BlightedEntity blightedEntity = entry.blighted();
-            Location location = entry.targetLocation();
-            int x = location.getBlockX();
-            int y = location.getBlockY();
-            int z = location.getBlockZ();
-            long distance = Math.round(entry.distance());
+        for (var entry : detected) {
+            var blightedEntity = entry.blightedEntity();
+            var location = entry.targetLocation();
+            var blockX = location.getBlockX();
+            var blockY = location.getBlockY();
+            var blockZ = location.getBlockZ();
+            var distance = Math.round(entry.distance());
+            var teleportCommand = "/tp " + blightedEntity.getEntity().getUniqueId();
 
-            String tpCommand = "/tppos " + x + " " + y + " " + z;
-
-            InteractiveMessage.text(" §7∙ §f" + blightedEntity.getName() + " §eat §d" + x + " " + y + " " + z + " §7(" + distance + "m) §f§l» ")
+            InteractiveMessage.text("§7  • §f" + blightedEntity.getName() + " §eat §d" + blockX + " " + blockY + " " + blockZ + " §7(" + distance + "m) §f§l» ")
                     .hoverAndExecute(
                             "§b[TP]",
                             "§fClick to teleport to §d" + blightedEntity.getName(),
-                            tpCommand
+                            teleportCommand
                     )
                     .send(player);
         }
 
-        Messenger.inform(player, "\n\n ");
-
+        player.sendMessage(" ");
         return true;
+    }
+
+    private Double parseRadius(Player sender, String[] args) {
+        if (args.length == 0) return DEFAULT_SCAN_RADIUS;
+
+        try {
+            var radius = Double.parseDouble(args[0]);
+            if (radius <= 0) {
+                warn(sender, "Radius must be greater than 0.");
+                return null;
+            }
+            return Math.min(radius, MAX_SCAN_RADIUS);
+        } catch (NumberFormatException _) {
+            warn(sender, "Usage: /scan [radius]");
+            return null;
+        }
     }
 }

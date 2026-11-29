@@ -41,7 +41,6 @@ public final class CommandsRegistry {
         registrar.register("spawncustommob", new SpawnCustomMobCommand());
         registrar.register("giveitem", new GiveItemCommand());
         registrar.register("blight", new BlightCommand());
-        registrar.register("tppos", new TeleportPositionCommand());
         GamemodeCommands gamemodeCommands = new GamemodeCommands();
         registrar.register("gmc", gamemodeCommands);
         registrar.register("gms", gamemodeCommands);
