@@ -16,16 +16,16 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Piece bonus granting double jump propulsion to players wearing Rocket Boots.
- */
-public class RocketBootsAbility extends AbstractFullSetBonus implements Listener {
+public sealed class RocketBootsAbility extends AbstractFullSetBonus implements
+        Listener permits TwistedRocketBootsAbility {
 
-    /**
-     * Constructs a Rocket Boots piece bonus requiring 1 piece.
-     */
+    private final Set<UUID> usedDoubleJump = new HashSet<>();
+
     public RocketBootsAbility() {
         super(1);
     }
@@ -38,8 +38,8 @@ public class RocketBootsAbility extends AbstractFullSetBonus implements Listener
     @Override
     public String[] getDescription() {
         return new String[]{
-                "Double jump in the air to launch",
-                "yourself forward and take flight.",
+                "Double-jump mid-air to ignite a",
+                "thrust that launches you forward. ",
                 "§8Consumes durability on use."
         };
     }
@@ -53,13 +53,16 @@ public class RocketBootsAbility extends AbstractFullSetBonus implements Listener
     public void startAbilityEffect() {
         if (getAbilityOwner() == null) return;
         Player player = getAbilityOwner().getPlayer();
-        player.setAllowFlight(true);
+        if (player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR) {
+            player.setAllowFlight(!((Entity) player).isOnGround());
+        }
     }
 
     @Override
     public void stopAbilityEffect() {
         if (getAbilityOwner() == null) return;
         Player player = getAbilityOwner().getPlayer();
+        resetMidAirState(player.getUniqueId());
 
         if (player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR) {
             player.setAllowFlight(false);
@@ -74,33 +77,54 @@ public class RocketBootsAbility extends AbstractFullSetBonus implements Listener
         if (!isAbilityOwner(player)) return;
         if (player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR) return;
 
-        if (!player.isFlying()) {
-            event.setCancelled(true);
+        event.setCancelled(true);
+        player.setFlying(false);
+
+        if (((Entity) player).isOnGround() || !canBoostMidAir(player)) {
             player.setAllowFlight(false);
-            player.setVelocity(player.getLocation().getDirection().setY(0.5).multiply(1.25));
-
-            applyDurabilityDamageToBoots(player);
-
-            player.getWorld().spawnParticle(Particle.CLOUD, player.getLocation(), 12, 0.2, 0.05, 0.2, 0.001);
-            player.getWorld().playSound(player.getLocation(), Sound.ENTITY_BAT_TAKEOFF, 60f, 0f);
+            return;
         }
+
+        onMidAirBoost(player);
     }
 
     @EventHandler
-    public void onPlayerLand(PlayerMoveEvent event) {
-        Player landedPlayer = event.getPlayer();
+    public void onPlayerMove(PlayerMoveEvent event) {
+        Player player = event.getPlayer();
 
-        if (landedPlayer.getAllowFlight()) return;
-        if (!isAbilityOwner(landedPlayer)) return;
+        if (!isAbilityOwner(player)) return;
+        if (player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR) return;
 
-        if (((Entity) landedPlayer).isOnGround()) {
-            landedPlayer.setAllowFlight(true);
+        if (((Entity) player).isOnGround()) {
+            resetMidAirState(player.getUniqueId());
+            if (player.getAllowFlight()) {
+                player.setAllowFlight(false);
+            }
+        } else if (canBoostMidAir(player) && !player.getAllowFlight()) {
+            player.setAllowFlight(true);
         }
     }
 
-    private void applyDurabilityDamageToBoots(Player player) {
-        int damage = 1;
+    protected boolean canBoostMidAir(Player player) {
+        return !usedDoubleJump.contains(player.getUniqueId());
+    }
 
+    protected void onMidAirBoost(Player player) {
+        usedDoubleJump.add(player.getUniqueId());
+        player.setAllowFlight(false);
+        player.setVelocity(player.getLocation().getDirection().setY(0.6).multiply(1.4));
+
+        applyDurabilityDamageToBoots(player, 1);
+
+        player.getWorld().spawnParticle(Particle.CLOUD, player.getLocation(), 12, 0.2, 0.05, 0.2, 0.001);
+        player.getWorld().playSound(player.getLocation(), Sound.ENTITY_BAT_TAKEOFF, 1.0f, 0.6f);
+    }
+
+    protected void resetMidAirState(UUID uuid) {
+        usedDoubleJump.remove(uuid);
+    }
+
+    protected void applyDurabilityDamageToBoots(Player player, int damage) {
         ItemStack boots = player.getInventory().getBoots();
         if (boots == null || !boots.hasItemMeta()) return;
 
