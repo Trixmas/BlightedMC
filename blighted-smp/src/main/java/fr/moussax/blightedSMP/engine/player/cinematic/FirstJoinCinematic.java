@@ -431,7 +431,7 @@ public final class FirstJoinCinematic {
             player.getInventory().setItemInOffHand(orb.toItemStack());
         }
 
-        var forgottenPattern = ItemRegistry.get("FORGOTTEN_PATTERN");
+        var forgottenPattern = ItemRegistry.get("PATTERN_OF_THE_FORGOTTEN");
         if (forgottenPattern != null) {
             player.getInventory().addItem(forgottenPattern.toItemStack());
         }

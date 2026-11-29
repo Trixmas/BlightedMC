@@ -12,7 +12,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
-public class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
+public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
 
     private static final int MAX_DISTANCE = 16;
     private static final int MANA_COST = 5;
@@ -30,7 +30,7 @@ public class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
     @Override
     public String[] getDescription() {
         return new String[]{
-                "Blink through the void toward your",
+                "Blink through the void toward your ",
                 "gaze, up to §e" + MAX_DISTANCE + " §7blocks away."
         };
     }

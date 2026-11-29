@@ -263,7 +263,7 @@ public final class WorkbenchCinematic {
 
             inkDisplay = ritualDisplays.spawn(ItemDisplay.class, inkLaunchOrigin,
                     itemAppearance(new ItemStack(Material.GLOW_INK_SAC), 0.52f));
-            var patternItem = ItemRegistry.get("FORGOTTEN_PATTERN");
+            var patternItem = ItemRegistry.get("PATTERN_OF_THE_FORGOTTEN");
             var patternStack = patternItem != null ? patternItem.toItemStack() : new ItemStack(Material.FLOWER_BANNER_PATTERN);
             patternDisplay = ritualDisplays.spawn(ItemDisplay.class, patternLaunchOrigin, itemAppearance(patternStack, 0.56f));
 
@@ -716,7 +716,7 @@ public final class WorkbenchCinematic {
             if (ink == null && item.getType() == Material.GLOW_INK_SAC) {
                 ink = item;
             }
-            if (pattern == null && isRitualItem(item, "FORGOTTEN_PATTERN")) {
+            if (pattern == null && isRitualItem(item, "PATTERN_OF_THE_FORGOTTEN")) {
                 pattern = item;
             }
             if (ink != null && pattern != null) {

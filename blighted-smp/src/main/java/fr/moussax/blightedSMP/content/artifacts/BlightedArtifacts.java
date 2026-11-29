@@ -30,11 +30,10 @@ public class BlightedArtifacts implements RegistryModule<Consumer<BlightedItem>>
         );
         twistedBanner.setDisplayName("Twisted Banner");
         twistedBanner.description(
-                "Once a §3war-standard§7 of the Forgotten,",
-                "the banner was buried beneath the Keep.",
-                "The cloth has since §3twisted§7 into something ",
-                "living, and still hums with the §3resonance§7",
-                "of the deep."
+                "Once a §3war-standard§7 of the",
+                "Forgotten, buried beneath the ",
+                "Keep until the cloth §3twisted§7",
+                "alive with deep resonance."
         );
         twistedBanner.addBannerPatterns(List.of(
                 new Pattern(DyeColor.CYAN, PatternType.CURLY_BORDER),
@@ -62,10 +61,10 @@ public class BlightedArtifacts implements RegistryModule<Consumer<BlightedItem>>
         resonantBlightstone.setCustomSkullTexture("eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvMjU1YzhhYWM4OTkwZTQ1NmFiZjM1MDMwMTE1ZTM2YzdjNTY2NzgyZTEzZDgxYjFhNzcwOTk1ZmE1ZjM3YzgyMiJ9fX0=");
         resonantBlightstone.setDisplayName("Resonant Blightstone");
         resonantBlightstone.description(
-                "Buried deep beneath the Trenches, this ",
-                "blightstone still pulses with a forgotten",
-                "resonance. A single strike was one",
-                "enough to reshape living matter."
+                "Dredged from the Trenches, this ",
+                "stone still hums with a §3forgotten",
+                "§3resonance §7strong enough to",
+                "warp living flesh.", ""
         );
         resonantBlightstone.addLore("§8 Blight Sealed: §31❖");
         resonantBlightstone.preventEquipping();
@@ -93,29 +92,28 @@ public class BlightedArtifacts implements RegistryModule<Consumer<BlightedItem>>
         echoingTwistedOrb.preventEquipping();
         echoingTwistedOrb.soulbound();
 
-        BlightedItem forgottenPattern = new BlightedItem(
-                "FORGOTTEN_PATTERN",
+        BlightedItem patternOfTheForgotten = new BlightedItem(
+                "PATTERN_OF_THE_FORGOTTEN",
                 ItemType.UNCATEGORIZED,
                 ItemRarity.UNIQUE,
                 Material.BORDURE_INDENTED_BANNER_PATTERN
         );
-        forgottenPattern.setDisplayName("Forgotten Pattern");
-        forgottenPattern.description(
-                "A pattern worn by hands long",
-                "forgotten. Its markings speak",
-                "of a path buried deep.",
+        patternOfTheForgotten.setDisplayName("Pattern of the Forgotten");
+        patternOfTheForgotten.description(
+                "A brittle parchment inked in pale ",
+                "pigment, signed by no known hand. ",
                 "",
-                " §8§lThe Forgotten Verse",
-                " §8Wear what was woven.",
-                " §8Release what echoes within.",
-                " §8Let pale ink wake the darkness.",
-                " §8At the old table, let it remember. "
+                "§7§o\"Wear what was woven. Feed",
+                " §7§owhat echoes within. Wake the",
+                " §7§odark with pale ink. At the old",
+                " §7§otable, let it remember.\"",
+                "§8  — Inscription of the §3Forgotten"
         );
-        forgottenPattern.soulbound();
+        patternOfTheForgotten.soulbound();
 
         registry.accept(twistedBanner);
         registry.accept(echoingTwistedOrb);
-        registry.accept(forgottenPattern);
+        registry.accept(patternOfTheForgotten);
         registry.accept(resonantBlightstone);
     }
 }
