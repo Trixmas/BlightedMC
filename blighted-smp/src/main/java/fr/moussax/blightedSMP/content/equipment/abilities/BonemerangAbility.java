@@ -4,6 +4,7 @@ import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
+import fr.moussax.blightedSMP.engine.player.PlayerItemRecovery;
 import org.bukkit.*;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
@@ -11,12 +12,13 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -26,11 +28,14 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
+import java.util.logging.Level;
+
+import static fr.moussax.blightedSMP.engine.player.PlayerItemRecovery.BONEMERANG_THROW_ID;
 
 public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>, Listener {
-
-    private static final NamespacedKey THROW_ID_KEY = new NamespacedKey(BlightedSMP.getInstance(), "bonemerang_throw_id");
 
     private static final int OUTBOUND_TICKS = 13;
     private static final int MAX_RETURN_TICKS = 22;
@@ -58,10 +63,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
     private static final Particle.DustOptions RETURN_DUST = new Particle.DustOptions(Color.fromRGB(0xD8D2C5), 0.55f);
 
     private final Map<UUID, Long> lastThrowTime = new HashMap<>();
-    private final Map<UUID, PendingReturn> activeThrows = new HashMap<>();
-
-    private record PendingReturn(UUID ownerId, ItemStack originalItem) {
-    }
+    private final Map<UUID, BonemerangFlight> activeThrows = new HashMap<>();
 
     @Override
     public String getName() {
@@ -100,24 +102,31 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
         singleBone.setAmount(1);
 
         var placeholder = createPlaceholder(throwId);
+        var recovery = new PlayerItemRecovery(player);
+        try {
+            recovery.retainBonemerangThrow(throwId, singleBone);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot record Bonemerang throw " + throwId, failure);
+        }
+
         if (hand.getAmount() > 1) {
             hand.setAmount(hand.getAmount() - 1);
             if (!player.getInventory().addItem(placeholder).isEmpty()) {
                 hand.setAmount(hand.getAmount() + 1);
+                recovery.cancelBonemerangThrow(throwId);
                 return false;
             }
         } else {
             player.getInventory().setItemInMainHand(placeholder);
         }
 
-        activeThrows.put(throwId, new PendingReturn(player.getUniqueId(), singleBone));
         launchProjectile(player, throwId, singleBone);
         return true;
     }
 
     private ItemStack createPlaceholder(UUID throwId) {
         return new ItemBuilder(Material.IRON_NUGGET, ChatColor.GRAY + "Bonemerang " + ChatColor.DARK_GRAY + "(Thrown)")
-                .setPersistentData(THROW_ID_KEY, PersistentDataType.STRING, throwId.toString())
+                .setPersistentData(BONEMERANG_THROW_ID, PersistentDataType.STRING, throwId.toString())
                 .toItemStack();
     }
 
@@ -128,6 +137,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
 
         var projectile = world.spawn(origin, ItemDisplay.class, display -> {
             display.setItemStack(original);
+            display.setPersistent(false);
             display.setBillboard(Display.Billboard.FIXED);
             display.setTeleportDuration(FLIGHT_PERIOD_TICKS);
             display.setInterpolationDuration(FLIGHT_PERIOD_TICKS);
@@ -137,8 +147,9 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
         world.playSound(origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.9f, 1.4f);
         world.playSound(origin, Sound.BLOCK_BONE_BLOCK_BREAK, 1.0f, 1.7f);
 
-        new BonemerangFlight(player.getUniqueId(), throwId, projectile, direction)
-                .runTaskTimer(BlightedSMP.getInstance(), FLIGHT_PERIOD_TICKS, FLIGHT_PERIOD_TICKS);
+        var flight = new BonemerangFlight(player.getUniqueId(), throwId, projectile, direction);
+        flight.runTaskTimer(BlightedSMP.getInstance(), FLIGHT_PERIOD_TICKS, FLIGHT_PERIOD_TICKS);
+        activeThrows.put(throwId, flight);
     }
 
     private static Transformation spinTransformation(float spinRadians) {
@@ -150,59 +161,43 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
         );
     }
 
-    private void restoreItem(UUID throwId) {
-        var pending = activeThrows.remove(throwId);
-        if (pending == null) return;
-
-        var player = Bukkit.getPlayer(pending.ownerId());
-        if (player == null) return;
-
-        var inventory = player.getInventory();
-        if (replacePlaceholder(inventory, throwId, pending.originalItem())) return;
-
-        inventory.addItem(pending.originalItem()).values()
-                .forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
-    }
-
-    private boolean replacePlaceholder(Inventory inventory, UUID throwId, ItemStack replacement) {
-        for (var slotIndex = 0; slotIndex < inventory.getSize(); slotIndex++) {
-            if (throwId.toString().equals(storedThrowId(inventory.getItem(slotIndex)))) {
-                inventory.setItem(slotIndex, replacement);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static @Nullable String storedThrowId(@Nullable ItemStack item) {
-        if (item == null || !item.hasItemMeta()) return null;
-        return Objects.requireNonNull(item.getItemMeta()).getPersistentDataContainer().get(THROW_ID_KEY, PersistentDataType.STRING);
-    }
-
     @EventHandler
     public void onPlaceholderDrop(PlayerDropItemEvent event) {
-        if (storedThrowId(event.getItemDrop().getItemStack()) != null) {
+        var recovery = new PlayerItemRecovery(event.getPlayer());
+        if (recovery.hasPendingBonemerangThrow(event.getItemDrop().getItemStack())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onPlaceholderClick(InventoryClickEvent event) {
-        if (storedThrowId(event.getCurrentItem()) != null) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (new PlayerItemRecovery(player).hasPendingBonemerangThrow(event.getCurrentItem())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        var quittingId = event.getPlayer().getUniqueId();
-        lastThrowTime.remove(quittingId);
+        var player = event.getPlayer();
+        lastThrowTime.remove(player.getUniqueId());
+        for (var flight : List.copyOf(activeThrows.values())) {
+            if (flight.ownerId.equals(player.getUniqueId())) flight.finish(player);
+        }
+    }
 
-        activeThrows.entrySet().removeIf(entry -> {
-            if (!entry.getValue().ownerId().equals(quittingId)) return false;
-            replacePlaceholder(event.getPlayer().getInventory(), entry.getKey(), entry.getValue().originalItem());
-            return true;
-        });
+    @EventHandler
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        var recovery = new PlayerItemRecovery(event.getEntity());
+        event.getDrops().removeIf(recovery::hasPendingBonemerangThrow);
+    }
+
+    @EventHandler
+    public void onPluginDisable(PluginDisableEvent event) {
+        if (event.getPlugin() != BlightedSMP.getInstance()) return;
+        for (var flight : List.copyOf(activeThrows.values())) {
+            flight.finish(Bukkit.getPlayer(flight.ownerId));
+        }
     }
 
     private final class BonemerangFlight extends BukkitRunnable {
@@ -233,7 +228,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
             var isFlightAborted = owner == null || owner.isDead() || !projectile.isValid()
                     || !owner.getWorld().equals(projectile.getWorld());
             if (isFlightAborted) {
-                finish();
+                finish(owner);
                 return;
             }
 
@@ -245,7 +240,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
             var catchPoint = owner.getLocation().add(0, CATCH_HEIGHT_OFFSET, 0);
             if (isReturning && isCaught(location, catchPoint)) {
                 projectile.getWorld().playSound(catchPoint, Sound.ENTITY_ITEM_PICKUP, 0.6f, 1.2f);
-                finish();
+                finish(owner);
                 return;
             }
 
@@ -325,10 +320,20 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
             }
         }
 
-        private void finish() {
+        private void finish(@Nullable Player owner) {
             projectile.remove();
-            restoreItem(throwId);
             cancel();
+            activeThrows.remove(throwId);
+            if (owner == null || owner.isDead()) return;
+
+            try {
+                if (!new PlayerItemRecovery(owner).returnBonemerangThrow(throwId)) {
+                    owner.sendMessage("§eMake room in your inventory and rejoin to recover your Bonemerang.");
+                }
+            } catch (IOException failure) {
+                BlightedSMP.getInstance().getLogger().log(Level.WARNING,
+                        "Could not return Bonemerang throw " + throwId + " for " + ownerId, failure);
+            }
         }
     }
 }

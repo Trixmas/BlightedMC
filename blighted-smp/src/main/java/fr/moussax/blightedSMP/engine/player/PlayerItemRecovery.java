@@ -9,6 +9,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.io.BukkitObjectInputStream;
 import org.bukkit.util.io.BukkitObjectOutputStream;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -22,9 +23,13 @@ import java.util.UUID;
 
 /** Stores items the player can reclaim on join or respawn. Use on the server thread. */
 public final class PlayerItemRecovery {
+    /** Identifies the inventory placeholder for a pending Bonemerang throw. */
+    public static final NamespacedKey BONEMERANG_THROW_ID = NamespacedKey.fromString("blightedsmp:bonemerang_throw_id");
+
     private static final NamespacedKey RECOVERY = NamespacedKey.fromString("blightedsmp:soulbound_recovery");
     private static final NamespacedKey PENDING = NamespacedKey.fromString("blightedsmp:soulbound_pending");
     private static final String WORKBENCH_RETURN_PREFIX = "workbench_return/";
+    private static final String BONEMERANG_RETURN_PREFIX = "bonemerang_return/";
 
     private final Player player;
 
@@ -55,6 +60,40 @@ public final class PlayerItemRecovery {
         writePending(player.getPersistentDataContainer(), key, List.of(item));
     }
 
+    /**
+     * Records the original Bonemerang before replacing it with a thrown placeholder.
+     * @throws IOException if the item cannot be serialized
+     */
+    public void retainBonemerangThrow(UUID throwId, ItemStack item) throws IOException {
+        writePending(player.getPersistentDataContainer(), bonemerangReturnKey(throwId), List.of(item));
+    }
+
+    /** Clears a throw record when the launch was cancelled and the inventory still holds the original. */
+    public void cancelBonemerangThrow(UUID throwId) {
+        player.getPersistentDataContainer().remove(bonemerangReturnKey(throwId));
+    }
+
+    /**
+     * Returns the original Bonemerang, preferring its placeholder slot.
+     * @return true if no return remains pending
+     * @throws IOException if the recorded item cannot be read or updated
+     */
+    public boolean returnBonemerangThrow(UUID throwId) throws IOException {
+        return restoreRecordedItems(player.getPersistentDataContainer(), bonemerangReturnKey(throwId)) != Restoration.PARTIAL;
+    }
+
+    /** Returns whether the item is a placeholder for this player's recorded Bonemerang throw. */
+    public boolean hasPendingBonemerangThrow(@Nullable ItemStack item) {
+        var throwId = bonemerangThrowId(item);
+        if (throwId == null) return false;
+        var key = NamespacedKey.fromString(RECOVERY.getNamespace() + ":" + BONEMERANG_RETURN_PREFIX + throwId);
+        return key != null && player.getPersistentDataContainer().has(key, PersistentDataType.BYTE_ARRAY);
+    }
+
+    private static NamespacedKey bonemerangReturnKey(UUID throwId) {
+        return new NamespacedKey(RECOVERY.getNamespace(), BONEMERANG_RETURN_PREFIX + throwId);
+    }
+
     private void retainSoulboundItems(Collection<ItemStack> items) throws IOException {
         var metadata = player.getPersistentDataContainer();
         var recovery = readRecovery(metadata);
@@ -71,12 +110,12 @@ public final class PlayerItemRecovery {
         var outcomes = EnumSet.noneOf(Restoration.class);
         try {
             for (var key : metadata.getKeys()) {
-                if (!key.getNamespace().equals(RECOVERY.getNamespace()) || !key.getKey().startsWith(WORKBENCH_RETURN_PREFIX)) continue;
+                if (!key.getNamespace().equals(RECOVERY.getNamespace())) continue;
+                var isItemReturn = key.getKey().startsWith(WORKBENCH_RETURN_PREFIX)
+                        || key.getKey().startsWith(BONEMERANG_RETURN_PREFIX);
+                if (!isItemReturn) continue;
                 try {
-                    outcomes.add(restore(readPending(metadata, key), remaining -> {
-                        if (remaining.isEmpty()) metadata.remove(key);
-                        else writePending(metadata, key, remaining);
-                    }));
+                    outcomes.add(restoreRecordedItems(metadata, key));
                 } catch (IOException failure) {
                     failures.add(failure);
                 }
@@ -95,6 +134,38 @@ public final class PlayerItemRecovery {
             throw failure;
         }
         return outcomes.contains(Restoration.PARTIAL);
+    }
+
+    private Restoration restoreRecordedItems(PersistentDataContainer metadata, NamespacedKey key) throws IOException {
+        var pending = readPending(metadata, key);
+        if (pending.size() == 1 && key.getKey().startsWith(BONEMERANG_RETURN_PREFIX)) {
+            var throwId = key.getKey().substring(BONEMERANG_RETURN_PREFIX.length());
+            if (replaceBonemerangPlaceholder(throwId, pending.getFirst())) {
+                metadata.remove(key);
+                return Restoration.COMPLETE;
+            }
+        }
+        return restore(pending, remaining -> {
+            if (remaining.isEmpty()) metadata.remove(key);
+            else writePending(metadata, key, remaining);
+        });
+    }
+
+    private boolean replaceBonemerangPlaceholder(String throwId, ItemStack original) {
+        var inventory = player.getInventory();
+        for (var slot = 0; slot < inventory.getSize(); slot++) {
+            if (throwId.equals(bonemerangThrowId(inventory.getItem(slot)))) {
+                inventory.setItem(slot, original);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable String bonemerangThrowId(@Nullable ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return null;
+        var metadata = item.getItemMeta();
+        return metadata == null ? null : metadata.getPersistentDataContainer().get(BONEMERANG_THROW_ID, PersistentDataType.STRING);
     }
 
     private Restoration restoreSoulboundItems(PersistentDataContainer metadata) throws IOException {

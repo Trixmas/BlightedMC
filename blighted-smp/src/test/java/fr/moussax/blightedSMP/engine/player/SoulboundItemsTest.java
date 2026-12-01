@@ -19,6 +19,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,6 +100,26 @@ public class SoulboundItemsTest {
         assertEquals(1, reconnect.savedMetadata.getKeys().size());
     }
 
+    @Test
+    void keepsBonemerangPendingUntilInventoryHasSpace() throws IOException {
+        var firstSession = new PlayerState();
+        firstSession.stored = new SavedItem(64);
+        var throwId = UUID.randomUUID();
+        var recovery = new PlayerItemRecovery(firstSession.player);
+        recovery.retainBonemerangThrow(throwId, new SavedItem(1));
+        assertFalse(recovery.returnBonemerangThrow(throwId));
+        assertEquals(64, firstSession.stored.getAmount());
+        firstSession.player.saveData();
+
+        var reconnect = new PlayerState();
+        firstSession.savedMetadata.copyTo(reconnect.metadata, true);
+        var pendingReturn = new PlayerItemRecovery(reconnect.player);
+        assertFalse(pendingReturn.restorePendingItems());
+        assertEquals(1, reconnect.amount());
+        assertTrue(reconnect.metadata.isEmpty());
+        assertTrue(pendingReturn.returnBonemerangThrow(throwId));
+    }
+
     private static <Type> Type testDouble(Class<Type> contract, InvocationHandler methods) {
         return contract.cast(Proxy.newProxyInstance(contract.getClassLoader(), new Class<?>[]{contract}, methods));
     }
@@ -112,6 +133,8 @@ public class SoulboundItemsTest {
 
         private PlayerState() {
             var inventory = testDouble(PlayerInventory.class, (_, method, arguments) -> switch (method.getName()) {
+                case "getSize" -> 1;
+                case "getItem" -> stored;
                 case "getStorageContents" -> new ItemStack[]{stored};
                 case "addItem" -> addItems(ItemStack[].class.cast(arguments[0]));
                 default -> throw new AssertionError(method);
