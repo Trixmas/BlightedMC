@@ -14,10 +14,12 @@ import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.*;
@@ -33,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BlightedPlayer {
 
     private static final Map<UUID, BlightedPlayer> players = new ConcurrentHashMap<>();
+    private static final NamespacedKey BLIGHT_BALANCE = NamespacedKey.fromString("blightedsmp:blight_balance");
 
     private static final double DEFAULT_MAX_MANA = 100;
     private static final double DEFAULT_MANA_REGEN_RATE = 0.5;
@@ -42,6 +45,7 @@ public final class BlightedPlayer {
     @Getter
     private final UUID playerId;
     private final PlayerDataHandler dataHandler;
+    private final int legacyBlight;
 
     @Getter
     private int blight;
@@ -81,7 +85,8 @@ public final class BlightedPlayer {
         this.playerId = player.getUniqueId();
         this.dataHandler = new PlayerDataHandler(playerId, player.getName());
         PlayerDataHandler.PlayerData data = dataHandler.load();
-        this.blight = data.blight();
+        this.legacyBlight = data.blight();
+        this.blight = player.getPersistentDataContainer().getOrDefault(BLIGHT_BALANCE, PersistentDataType.INTEGER, legacyBlight);
 
         this.maxMana = DEFAULT_MAX_MANA;
         this.manaRegenerationRate = Optional.ofNullable(BlightedSMP.getInstance())
@@ -541,7 +546,7 @@ public final class BlightedPlayer {
      */
     public void addBlight(int value) {
         if (value <= 0) return;
-        this.blight += value;
+        setBlight(Math.addExact(blight, value));
     }
 
     /**
@@ -551,7 +556,7 @@ public final class BlightedPlayer {
      */
     public void removeBlight(int value) {
         if (value <= 0 || blight < value) return;
-        this.blight -= value;
+        setBlight(blight - value);
     }
 
     /**
@@ -564,6 +569,8 @@ public final class BlightedPlayer {
         if (value < 0) {
             throw new IllegalArgumentException("Blight value cannot be negative");
         }
+        // The player-data snapshot must include both the balance and the inventory.
+        player.getPersistentDataContainer().set(BLIGHT_BALANCE, PersistentDataType.INTEGER, value);
         this.blight = value;
     }
 
@@ -596,7 +603,7 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Asynchronously persists resources and forge fuel to database storage.
+     * Asynchronously persists mana and forge fuel to database storage.
      * If the plugin is already disabled or shutting down, saves synchronously.
      */
     public void saveData() {
@@ -605,7 +612,7 @@ public final class BlightedPlayer {
             saveSync();
             return;
         }
-        dataHandler.queueSave(new PlayerDataHandler.PlayerData(blight, currentMana, forgeFuel));
+        dataHandler.queueSave(new PlayerDataHandler.PlayerData(legacyBlight, currentMana, forgeFuel));
         try {
             Bukkit.getScheduler().runTaskAsynchronously(instance, dataHandler::flushPendingSave);
         } catch (IllegalPluginAccessException _) {
@@ -614,10 +621,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Synchronously persists resources and forge fuel to database storage.
+     * Synchronously persists mana and forge fuel to database storage.
      */
     public void saveSync() {
-        dataHandler.save(this.blight, this.currentMana, this.forgeFuel);
+        dataHandler.save(legacyBlight, currentMana, forgeFuel);
     }
 
     /**

@@ -13,7 +13,6 @@ import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
@@ -79,11 +78,17 @@ public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack>
 
         @Override
         public boolean triggerAbility(PlayerInteractEvent event) {
-            if (event.getItem() == null) return false;
-            BlightedPlayer blightedPlayer = BlightedPlayer.get(event.getPlayer());
+            var hand = event.getHand();
+            if (hand == null || event.getItem() == null) return false;
+            var player = event.getPlayer();
+            var inventory = player.getInventory();
+            var heldItem = inventory.getItem(hand);
+            if (heldItem == null || heldItem.getAmount() <= 0 || !heldItem.isSimilar(event.getItem())) return false;
+
+            var blightedPlayer = BlightedPlayer.get(player);
             if (blightedPlayer == null) return false;
 
-            ResonantBlightstoneItem blightstone = new ResonantBlightstoneItem(event.getItem());
+            var blightstone = new ResonantBlightstoneItem(heldItem);
 
             if (blightstone.amount <= 0) {
                 Messenger.warn(event.getPlayer(), "This blightstone doesn't have any Blight to redeem.");
@@ -91,36 +96,18 @@ public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack>
             }
 
             blightstone.addBlight(blightedPlayer);
+            heldItem.setAmount(heldItem.getAmount() - 1);
+            inventory.setItem(hand, heldItem.getAmount() == 0 ? null : heldItem);
+            event.setCancelled(true);
+
             Actionbar.sendSlotAlert(
-                    event.getPlayer(),
+                    player,
                     PlayerHudManager.SECTION_BLIGHT,
                     "§3" + Formatter.formatDecimalWithCommas(blightedPlayer.getBlight()) + "❖ Blight §b(+" + Formatter.formatDecimalWithCommas(blightstone.amount) + ")",
                     Duration.ofSeconds(2)
             );
-            BlightedSounds.RESONANT_BLIGHTSTONE_CONSUME.play(event.getPlayer().getLocation());
-            BlightstoneConsumptionEffect.play(event.getPlayer());
-
-            EquipmentSlot hand = event.getHand();
-            if (hand != null) {
-                ItemStack handItem = event.getPlayer().getInventory().getItem(hand);
-                if (handItem != null && !handItem.getType().isAir()) {
-                    if (handItem.getAmount() > 1) {
-                        handItem.setAmount(handItem.getAmount() - 1);
-                    } else {
-                        event.getPlayer().getInventory().setItem(hand, null);
-                    }
-                }
-            } else {
-                ItemStack item = event.getItem();
-                if (item != null) {
-                    if (item.getAmount() > 1) {
-                        item.setAmount(item.getAmount() - 1);
-                    } else {
-                        item.setAmount(0);
-                    }
-                }
-            }
-            event.setCancelled(true);
+            BlightedSounds.RESONANT_BLIGHTSTONE_CONSUME.play(player.getLocation());
+            BlightstoneConsumptionEffect.play(player);
             return true;
         }
     }
