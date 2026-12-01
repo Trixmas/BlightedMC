@@ -292,25 +292,25 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         consumeIngredients(player);
         close();
 
-        Bukkit.broadcastMessage("§5☤ §f" + player.getName() + " §dhas started an §5Ancient Ritual§d!");
+        var summonerName = player.getName();
+        Bukkit.broadcastMessage("§5☤ §f" + summonerName + " §dhas started an §5Ancient Ritual§d!");
 
         Location spawnLocation = player.getLocation().add(player.getLocation().getDirection().setY(0).normalize().multiply(3));
         spawnLocation.setY(player.getLocation().getY());
 
         BlightedSounds.ANCIENT_MOB_SPAWN.play(spawnLocation);
-        RitualAnimations.playRiteAnimation(BlightedSMP.getInstance(), spawnLocation, () -> handleFinalImpact(spawnLocation));
+        RitualAnimations.playRiteAnimation(BlightedSMP.getInstance(), spawnLocation,
+                () -> handleFinalImpact(spawnLocation, summonerName));
     }
 
-    private void handleFinalImpact(Location location) {
-        Player player = getPlayer();
-        if (ritual.getSummonedCreature() == null || player == null) {
-            return;
-        }
+    private void handleFinalImpact(Location location, String summonerName) {
+        var summonedCreature = ritual.getSummonedCreature();
+        if (summonedCreature == null) return;
 
-        Bukkit.broadcastMessage("§5☤ §dThe §4" + ritual.getSummonedCreature().getName() + " §dhas been summoned by §f" + player.getName() + "§d.");
+        Bukkit.broadcastMessage("§5☤ §dThe §4" + summonedCreature.getName() + " §dhas been summoned by §f" + summonerName + "§d.");
 
-        AncientCreature creature = ritual.getSummonedCreature().createInstance();
-        creature.summoner(player);
+        var creature = summonedCreature.createInstance();
+        creature.summoner(summonerName);
         creature.spawn(location);
     }
 }
