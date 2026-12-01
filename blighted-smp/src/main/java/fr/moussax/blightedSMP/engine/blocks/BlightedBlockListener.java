@@ -13,6 +13,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.*;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
@@ -39,26 +40,29 @@ public final class BlightedBlockListener implements Listener {
         this.database = plugin.getDatabase();
     }
 
-    private String getBlockId(Block block) {
+    private @Nullable String getBlockId(Block block) {
         List<MetadataValue> metadata = block.getMetadata("blighted_id");
         for (MetadataValue value : metadata) {
-            if (value.getOwningPlugin() == plugin) return value.asString();
+            if (value.getOwningPlugin() == plugin && matchesMaterial(block, value.asString())) return value.asString();
         }
 
         if (block.getState() instanceof TileState tile) {
             String id = tile.getPersistentDataContainer().get(BLOCK_ID_KEY, PersistentDataType.STRING);
-            if (id != null) {
+            if (id != null && matchesMaterial(block, id)) {
                 cacheMetadata(block, id);
                 return id;
             }
         }
 
         String id = database.getBlockId(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        if (id != null) {
-            cacheMetadata(block, id);
-            return id;
-        }
-        return null;
+        if (id == null || !matchesMaterial(block, id)) return null;
+        cacheMetadata(block, id);
+        return id;
+    }
+
+    private boolean matchesMaterial(Block block, String id) {
+        var customBlock = BlockRegistry.get(id);
+        return customBlock != null && block.getType() == customBlock.getMaterial();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -72,9 +76,14 @@ public final class BlightedBlockListener implements Listener {
     public void onConfirmedBlockPlace(BlockPlaceEvent event) {
         if (!event.canBuild()) return;
         var customBlock = placedBlock(event);
-        if (customBlock == null) return;
+        var placed = event.getBlockPlaced();
+        if (customBlock == null) {
+            var isCustomBlockMaterial = BlockRegistry.getAll().stream()
+                    .anyMatch(registered -> registered.getMaterial() == placed.getType());
+            if (isCustomBlockMaterial && getBlockId(placed) != null) cleanupBlockData(placed);
+            return;
+        }
         var id = customBlock.getId();
-        Block placed = event.getBlockPlaced();
 
         BlockState state = placed.getState();
         if (state instanceof TileState tile) {
@@ -153,6 +162,13 @@ public final class BlightedBlockListener implements Listener {
                 return;
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (!event.getTo().isAir()) return;
+        var block = event.getBlock();
+        if (getBlockId(block) != null) cleanupBlockData(block);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
