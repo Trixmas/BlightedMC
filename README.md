@@ -12,7 +12,9 @@ survival skills to the test.
 This demo showcases some of BlightedMC's gameplay mechanics. Explore
 the [BlightedMC Wiki](https://github.com/Trixmas/BlightedMC/wiki) to discover everything the Blight has to offer.
 
-<!-- Video demo -->
+https://github.com/user-attachments/assets/45c34ca7-a766-4bbe-94bd-d053cf85b781
+
+https://github.com/user-attachments/assets/5f23ecd6-8307-4751-b913-3669e601bcb3
 
 ## Project Structure
 
