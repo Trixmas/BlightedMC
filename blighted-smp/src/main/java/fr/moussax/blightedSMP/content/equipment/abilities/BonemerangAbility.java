@@ -125,7 +125,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
     }
 
     private ItemStack createPlaceholder(UUID throwId) {
-        return new ItemBuilder(Material.IRON_NUGGET, ChatColor.GRAY + "Bonemerang " + ChatColor.DARK_GRAY + "(Thrown)")
+        return new ItemBuilder(Material.IRON_NUGGET, "§7Bonemerang (Thrown)")
                 .setPersistentData(BONEMERANG_THROW_ID, PersistentDataType.STRING, throwId.toString())
                 .toItemStack();
     }
