@@ -1,6 +1,7 @@
 package fr.moussax.blightedSMP.engine.items.listeners;
 
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.event.EventHandler;
@@ -12,9 +13,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.Repairable;
-import org.bukkit.inventory.view.AnvilView;
 
 import java.util.Map;
+import java.util.Objects;
 
 @SuppressWarnings("UnstableApiUsage")
 public final class UnsafeAnvilListener implements Listener {
@@ -73,15 +74,9 @@ public final class UnsafeAnvilListener implements Listener {
             changed = true;
         }
 
-        AnvilView anvilView = event.getView();
-        String renameText = anvilView.getRenameText();
-        if (renameText != null && !renameText.isBlank()) {
-            resultMeta.setDisplayName(renameText);
-            changed = true;
-        }
-
         if (!changed) return;
 
+        applyAnvilName(event, resultMeta);
         ItemMeta leftMeta = leftItem.getItemMeta();
         if (resultMeta instanceof Repairable resultRepairable && leftMeta instanceof Repairable leftRepairable) {
             int leftRepairCost = leftRepairable.getRepairCost();
@@ -89,11 +84,35 @@ public final class UnsafeAnvilListener implements Listener {
             resultRepairable.setRepairCost(leftRepairCost + rightRepairCost + 2);
 
             int xpCost = Math.max(1, (leftRepairCost + rightRepairCost) + 2 + (maxOvercapTier * OVERCAP_XP_COST_PER_TIER));
-            anvilView.setRepairCost(xpCost);
+            event.getView().setRepairCost(xpCost);
         }
 
         result.setItemMeta(resultMeta);
         event.setResult(result);
+    }
+
+    private static void applyAnvilName(PrepareAnvilEvent event, ItemMeta metadata) {
+        var renameText = event.getView().getRenameText();
+        if (renameText == null) return;
+
+        var previousName = metadata.hasDisplayName() ? metadata.getDisplayName() : null;
+        var preparedResult = event.getResult();
+        if (preparedResult != null && !preparedResult.getType().isAir()) {
+            var preparedMetadata = preparedResult.getItemMeta();
+            var hasPreparedName = preparedMetadata != null && preparedMetadata.hasDisplayName();
+            var preparedName = hasPreparedName ? preparedMetadata.getDisplayName() : null;
+            if (!Objects.equals(previousName, preparedName)) metadata.setDisplayName(preparedName);
+            return;
+        }
+
+        if (renameText.isBlank()) {
+            metadata.setDisplayName(null);
+            return;
+        }
+
+        var visibleName = previousName;
+        if (visibleName == null && metadata.hasItemName()) visibleName = metadata.getItemName();
+        if (!renameText.equals(ChatColor.stripColor(visibleName))) metadata.setDisplayName(renameText);
     }
 
     private static int getFinalLevel(int bookLevel, int vanillaMax, int currentLevel) {
