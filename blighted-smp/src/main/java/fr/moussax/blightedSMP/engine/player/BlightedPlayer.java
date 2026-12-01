@@ -13,8 +13,13 @@ import fr.moussax.blightedSMP.server.database.PlayerDataHandler;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.IllegalPluginAccessException;
 
 import java.util.*;
@@ -23,13 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Server-side domain context for a connected {@link Player}.
  *
- * <p>Tracks persistent player resources (gems, mana pool, forge fuel), equipment state,
+ * <p>Tracks persistent player resources (Blight, mana pool, forge fuel), equipment state,
  * active armor set bonuses, and ability cooldowns. Context instances are keyed by player
  * {@link UUID} and retrieved via {@link #get(Player)}.</p>
  */
 public final class BlightedPlayer {
 
     private static final Map<UUID, BlightedPlayer> players = new ConcurrentHashMap<>();
+    private static final NamespacedKey BLIGHT_BALANCE = NamespacedKey.fromString("blightedsmp:blight_balance");
 
     private static final double DEFAULT_MAX_MANA = 100;
     private static final double DEFAULT_MANA_REGEN_RATE = 0.5;
@@ -39,11 +45,10 @@ public final class BlightedPlayer {
     @Getter
     private final UUID playerId;
     private final PlayerDataHandler dataHandler;
-
-    public record CooldownKey(String key, AbilityTrigger trigger) {}
+    private final int legacyBlight;
 
     @Getter
-    private int gems;
+    private int blight;
     @Getter
     private double currentMana;
     @Getter
@@ -61,20 +66,27 @@ public final class BlightedPlayer {
     @Setter
     private int forgeFuel;
 
-    /**
-     * Constructs a player context for an online Bukkit player.
-     *
-     * <p>This constructor is private; instances are instantiated exclusively through
-     * {@link #get(Player)} to ensure registration in the active players map.</p>
-     *
-     * @param player player represented by this context
-     */
+    private static final double HEARTBEAT_HEALTH_THRESHOLD = 0.35;
+    private static final double HEARTBEAT_CRITICAL_THRESHOLD = 0.15;
+    private static final int HEARTBEAT_MAX_INTERVAL_TICKS = 36;
+    private static final int HEARTBEAT_MIN_INTERVAL_TICKS = 12;
+    private static final int HEARTBEAT_DAMAGE_URGENCY_DURATION_TICKS = 100;
+    private static final int HEARTBEAT_PROLONGED_EXPOSURE_TICKS = 600;
+    private static final float HEARTBEAT_PROLONGED_DAMPEN_FACTOR = 0.55f;
+
+    private int tickCounter = 0;
+    private int heartbeatCooldownTicks = 0;
+    private int damageUrgencyTicks = 0;
+    private int lowHealthExposureTicks = 0;
+    private int beatCount = 0;
+
     private BlightedPlayer(Player player) {
         this.player = player;
         this.playerId = player.getUniqueId();
         this.dataHandler = new PlayerDataHandler(playerId, player.getName());
         PlayerDataHandler.PlayerData data = dataHandler.load();
-        this.gems = data.gems();
+        this.legacyBlight = data.blight();
+        this.blight = player.getPersistentDataContainer().getOrDefault(BLIGHT_BALANCE, PersistentDataType.INTEGER, legacyBlight);
 
         this.maxMana = DEFAULT_MAX_MANA;
         this.manaRegenerationRate = Optional.ofNullable(BlightedSMP.getInstance())
@@ -88,17 +100,132 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Ticks periodic player lifecycle tasks, including passive mana regeneration.
+     * Ticks periodic player lifecycle tasks, including low-health heartbeat audio
+     * and passive mana regeneration.
      */
     public void tick() {
-        regenerateMana();
+        tickCounter++;
+        if (tickCounter >= 20) {
+            tickCounter = 0;
+            regenerateMana();
+        }
+        tickHeartbeat();
     }
 
     /**
-     * Retrieves the player context associated with a Bukkit player.
+     * Handles physiological heartbeat feedback when player effective health falls below 35%.
+     */
+    private void tickHeartbeat() {
+        var gameMode = player.getGameMode();
+        if (!player.isOnline() || player.isDead() || gameMode == GameMode.CREATIVE || gameMode == GameMode.SPECTATOR) {
+            resetHeartbeatState();
+            return;
+        }
+
+        var healthFraction = getEffectiveHealthFraction();
+        if (healthFraction > HEARTBEAT_HEALTH_THRESHOLD) {
+            resetHeartbeatState();
+            return;
+        }
+
+        lowHealthExposureTicks++;
+        if (damageUrgencyTicks > 0) {
+            damageUrgencyTicks--;
+        }
+
+        if (heartbeatCooldownTicks > 0) {
+            heartbeatCooldownTicks--;
+        }
+
+        if (heartbeatCooldownTicks <= 0) {
+            playHeartbeatSound(healthFraction);
+            heartbeatCooldownTicks = calculateHeartbeatInterval(healthFraction);
+        }
+    }
+
+    /**
+     * Immediately triggers a heartbeat if the player is already below the low-health threshold,
+     * resetting prolonged exposure dampening and applying temporary damage urgency.
+     */
+    public void onDamageTaken() {
+        var gameMode = player.getGameMode();
+        if (!player.isOnline() || player.isDead() || gameMode == GameMode.CREATIVE || gameMode == GameMode.SPECTATOR) {
+            return;
+        }
+
+        var healthFraction = getEffectiveHealthFraction();
+        if (healthFraction <= HEARTBEAT_HEALTH_THRESHOLD) {
+            damageUrgencyTicks = HEARTBEAT_DAMAGE_URGENCY_DURATION_TICKS;
+            lowHealthExposureTicks = 0;
+            playHeartbeatSound(healthFraction);
+            heartbeatCooldownTicks = calculateHeartbeatInterval(healthFraction);
+        }
+    }
+
+    private double getMaxHealth() {
+        var attribute = player.getAttribute(Attribute.MAX_HEALTH);
+        return attribute != null ? attribute.getValue() : 20.0;
+    }
+
+    private double getEffectiveHealthFraction() {
+        var absorption = Math.max(0.0, player.getAbsorptionAmount());
+        var effectiveHealth = player.getHealth() + absorption;
+        var effectiveMax = Math.max(1.0, getMaxHealth() + absorption);
+        return effectiveHealth / effectiveMax;
+    }
+
+    private void resetHeartbeatState() {
+        heartbeatCooldownTicks = 0;
+        damageUrgencyTicks = 0;
+        lowHealthExposureTicks = 0;
+        beatCount = 0;
+    }
+
+    private void playHeartbeatSound(double healthFraction) {
+        var healthDanger = (float) Math.clamp(1.0 - (healthFraction / HEARTBEAT_HEALTH_THRESHOLD), 0.0, 1.0);
+        var damageUrgencyRatio = (float) damageUrgencyTicks / HEARTBEAT_DAMAGE_URGENCY_DURATION_TICKS;
+        var exposureProgress = (float) Math.clamp((double) lowHealthExposureTicks / HEARTBEAT_PROLONGED_EXPOSURE_TICKS, 0.0, 1.0);
+        var prolongedDampening = exposureProgress * HEARTBEAT_PROLONGED_DAMPEN_FACTOR * (1.0f - damageUrgencyRatio);
+
+        var effectiveUrgency = Math.clamp(
+                healthDanger + (damageUrgencyRatio * 0.35f) - prolongedDampening,
+                0.1f,
+                1.35f
+        );
+
+        var volume = Math.clamp(0.82f + (effectiveUrgency * 0.38f), 0.2f, 1.35f);
+        var pitch = Math.clamp(0.68f + (effectiveUrgency * 0.42f), 0.5f, 1.35f);
+
+        var soundOrigin = player.getLocation();
+        player.playSound(soundOrigin, Sound.ENTITY_WARDEN_HEARTBEAT, volume, pitch);
+
+        // Layer a subtle Sculk sub-resonance every 2nd beat when critical or freshly hit
+        beatCount++;
+        var isCriticalOrShocked = healthFraction <= HEARTBEAT_CRITICAL_THRESHOLD || damageUrgencyRatio > 0.5f;
+        if (isCriticalOrShocked && (beatCount % 2 == 0)) {
+            var sculkVolume = Math.clamp(0.22f + (effectiveUrgency * 0.22f), 0.15f, 0.50f);
+            var sculkPitch = Math.clamp(0.50f + (healthDanger * 0.15f), 0.50f, 0.70f);
+            player.playSound(soundOrigin, Sound.BLOCK_SCULK_CHARGE, sculkVolume, sculkPitch);
+        }
+    }
+
+    private int calculateHeartbeatInterval(double healthFraction) {
+        var normalizedHealth = Math.clamp(healthFraction / HEARTBEAT_HEALTH_THRESHOLD, 0.0, 1.0);
+        var baselineInterval = HEARTBEAT_MIN_INTERVAL_TICKS
+                + (normalizedHealth * (HEARTBEAT_MAX_INTERVAL_TICKS - HEARTBEAT_MIN_INTERVAL_TICKS));
+
+        var damageUrgencyRatio = (float) damageUrgencyTicks / HEARTBEAT_DAMAGE_URGENCY_DURATION_TICKS;
+        var effectiveInterval = baselineInterval - (damageUrgencyRatio * 3.0);
+
+        return (int) Math.round(Math.max(HEARTBEAT_MIN_INTERVAL_TICKS - 1, effectiveInterval));
+    }
+
+    /**
+     * Returns the context for an online player. A new session replaces any previous
+     * context for the same id and loads the player's saved resources.
      *
-     * @param player player whose context to retrieve
-     * @return registered player context, or {@code null} if no context exists
+     * @return the session context, or {@code null} if the player is null or offline
+     * @see #get(UUID)
      */
     public static BlightedPlayer get(Player player) {
         if (player == null || !player.isOnline()) return null;
@@ -114,10 +241,9 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Retrieves the active player context associated with a player UUID.
+     * Looks up an existing context by player id.
      *
-     * @param uuid unique identifier of the player
-     * @return registered player context, or {@code null} if not found
+     * @return the registered context, or {@code null} if the id is null or unregistered
      */
     public static BlightedPlayer get(UUID uuid) {
         if (uuid == null) return null;
@@ -404,46 +530,48 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Evaluates whether the player has at least the required gem balance.
+     * Evaluates whether the player has at least the required Blight balance.
      *
-     * @param amount required gem amount
-     * @return {@code true} if sufficient gems are available, {@code false} otherwise
+     * @param amount required Blight amount
+     * @return {@code true} if sufficient Blight is available, {@code false} otherwise
      */
-    public boolean hasGems(int amount) {
-        return gems >= amount;
+    public boolean hasBlight(int amount) {
+        return blight >= amount;
     }
 
     /**
-     * Adds gems to the player's balance.
+     * Adds Blight to the player's balance.
      *
-     * @param value gem amount to add
+     * @param value Blight amount to add
      */
-    public void addGems(int value) {
+    public void addBlight(int value) {
         if (value <= 0) return;
-        this.gems += value;
+        setBlight(Math.addExact(blight, value));
     }
 
     /**
-     * Removes gems from the player's balance if sufficient funds exist.
+     * Removes Blight from the player's balance if sufficient funds exist.
      *
-     * @param value gem amount to remove
+     * @param value Blight amount to remove
      */
-    public void removeGems(int value) {
-        if (value <= 0 || gems < value) return;
-        this.gems -= value;
+    public void removeBlight(int value) {
+        if (value <= 0 || blight < value) return;
+        setBlight(blight - value);
     }
 
     /**
-     * Sets the gem balance.
+     * Sets the Blight balance.
      *
-     * @param value new gem balance; must be non-negative
+     * @param value new Blight balance; must be non-negative
      * @throws IllegalArgumentException if {@code value} is negative
      */
-    public void setGems(int value) {
+    public void setBlight(int value) {
         if (value < 0) {
-            throw new IllegalArgumentException("Gems value cannot be negative");
+            throw new IllegalArgumentException("Blight value cannot be negative");
         }
-        this.gems = value;
+        // The player-data snapshot must include both the balance and the inventory.
+        player.getPersistentDataContainer().set(BLIGHT_BALANCE, PersistentDataType.INTEGER, value);
+        this.blight = value;
     }
 
     /**
@@ -475,7 +603,7 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Asynchronously persists resources and forge fuel to database storage.
+     * Asynchronously persists mana and forge fuel to database storage.
      * If the plugin is already disabled or shutting down, saves synchronously.
      */
     public void saveData() {
@@ -484,21 +612,19 @@ public final class BlightedPlayer {
             saveSync();
             return;
         }
-        int gemsToSave = this.gems;
-        double manaToSave = this.currentMana;
-        int forgeFuelToSave = this.forgeFuel;
+        dataHandler.queueSave(new PlayerDataHandler.PlayerData(legacyBlight, currentMana, forgeFuel));
         try {
-            Bukkit.getScheduler().runTaskAsynchronously(instance, () -> dataHandler.save(gemsToSave, manaToSave, forgeFuelToSave));
+            Bukkit.getScheduler().runTaskAsynchronously(instance, dataHandler::flushPendingSave);
         } catch (IllegalPluginAccessException _) {
-            saveSync();
+            dataHandler.flushPendingSave();
         }
     }
 
     /**
-     * Synchronously persists resources and forge fuel to database storage.
+     * Synchronously persists mana and forge fuel to database storage.
      */
     public void saveSync() {
-        dataHandler.save(this.gems, this.currentMana, this.forgeFuel);
+        dataHandler.save(legacyBlight, currentMana, forgeFuel);
     }
 
     /**
@@ -530,5 +656,8 @@ public final class BlightedPlayer {
             return;
         }
         this.lastKnownArmor = Arrays.copyOf(armor, 4);
+    }
+
+    public record CooldownKey(String key, AbilityTrigger trigger) {
     }
 }

@@ -258,9 +258,8 @@ public final class BossbarService implements Listener {
     }
 
     /**
-     * Immediately evaluates and renders bars for a player.
-     *
-     * @param player target player
+     * Renders bars for an online player. Calls on the server thread render immediately,
+     * and calls from other threads schedule the render there.
      */
     public void renderPlayer(@NonNull Player player) {
         if(!Bukkit.isPrimaryThread()) {

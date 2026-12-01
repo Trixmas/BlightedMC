@@ -23,7 +23,7 @@ public final class EntityComponentManager {
 
     private EntityComponentManager(Map<String, EntityComponent> source) {
         for (Map.Entry<String, EntityComponent> entry : source.entrySet()) {
-            EntityComponent fresh = AffixRegistry.getAffixById(entry.getKey());
+            EntityComponent fresh = SoulCorruptionRegistry.createAffix(entry.getKey(), entry.getValue().getTier());
             this.components.put(entry.getKey(), fresh != null ? fresh : entry.getValue());
         }
     }
@@ -37,8 +37,9 @@ public final class EntityComponentManager {
      */
     public void addComponent(@NonNull EntityComponent component, @Nullable LivingEntity liveEntity) {
         Objects.requireNonNull(component, "component cannot be null");
-        components.put(component.getId(), component);
-        if (initialized && liveEntity != null && liveEntity.isValid() && !liveEntity.isDead()) {
+        var previous = components.put(component.getId(), component);
+        if (initialized && liveEntity != null && !liveEntity.isDead()) {
+            if (previous != null) previous.onDestroy(liveEntity);
             component.onInit(liveEntity);
         }
     }
@@ -107,10 +108,12 @@ public final class EntityComponentManager {
      * @param liveEntity bound entity
      */
     public void destroy(@Nullable LivingEntity liveEntity) {
+        if (!initialized || liveEntity == null) return;
+
+        initialized = false;
         for (EntityComponent component : components.values()) {
             component.onDestroy(liveEntity);
         }
-        initialized = false;
     }
 
     /**
@@ -131,10 +134,9 @@ public final class EntityComponentManager {
      * @param location death location
      */
     public void onDeath(@NonNull BlightedEntity entity, @Nullable Location location) {
-        if (location != null) {
-            for (EntityComponent component : components.values()) {
-                component.onDeath(entity, location);
-            }
+        if (location == null) return;
+        for (EntityComponent component : components.values()) {
+            component.onDeath(entity, location);
         }
     }
 

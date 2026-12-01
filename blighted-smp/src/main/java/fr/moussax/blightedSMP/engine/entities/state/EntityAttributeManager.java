@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Manages custom attribute configuration, modifier stripping, health clamping,
@@ -83,7 +84,7 @@ public final class EntityAttributeManager {
             int defense,
             boolean isBoss
     ) {
-        applyBaseAttributes(liveEntity, maxHealth, damage, defense);
+        applyBaseAttributes(liveEntity, maxHealth, damage, defense, Set.of());
 
         AttributeInstance maxHealthAttribute = liveEntity.getAttribute(Attribute.MAX_HEALTH);
         if (maxHealthAttribute != null) {
@@ -94,27 +95,22 @@ public final class EntityAttributeManager {
     }
 
     /**
-     * Rehydrates combat stats and attributes when binding to an existing world entity.
-     * Clamps health to current max health and locks persistence properties.
-     *
-     * @param liveEntity live entity
-     * @param maxHealth  maximum health
-     * @param damage     attack damage
-     * @param defense    armor defense
-     * @param isBoss     whether entity is a boss
+     * Restores configured attributes on world load, retaining the selected attributes from the save.
+     * Clamps health to the resulting maximum and locks persistence properties.
      */
     public void rehydrate(
             @NonNull LivingEntity liveEntity,
             int maxHealth,
             int damage,
             int defense,
-            boolean isBoss
+            boolean isBoss,
+            Set<Attribute> persisted
     ) {
-        applyBaseAttributes(liveEntity, maxHealth, damage, defense);
+        applyBaseAttributes(liveEntity, maxHealth, damage, defense, persisted);
 
-        AttributeInstance maxHealthAttribute = liveEntity.getAttribute(Attribute.MAX_HEALTH);
-        if (maxHealthAttribute != null) {
-            liveEntity.setHealth(Math.min(liveEntity.getHealth(), maxHealthAttribute.getValue()));
+        var maximum = liveEntity.getAttribute(Attribute.MAX_HEALTH);
+        if (maximum != null) {
+            liveEntity.setHealth(Math.min(liveEntity.getHealth(), maximum.getValue()));
         }
 
         lockEntityProperties(liveEntity, isBoss);
@@ -157,7 +153,8 @@ public final class EntityAttributeManager {
         liveEntity.setCanPickupItems(false);
     }
 
-    private void applyBaseAttributes(@NonNull LivingEntity liveEntity, int maxHealth, int damage, int defense) {
+    private void applyBaseAttributes(@NonNull LivingEntity liveEntity, int maxHealth, int damage, int defense,
+                                     Set<Attribute> persisted) {
         if (maxHealth > 0) {
             attributes.put(Attribute.MAX_HEALTH, (double) maxHealth);
         }
@@ -169,12 +166,14 @@ public final class EntityAttributeManager {
         }
 
         for (Map.Entry<Attribute, Double> entry : new HashMap<>(attributes).entrySet()) {
-            applyAttributeToLiveEntity(entry.getKey(), entry.getValue(), liveEntity);
+            if (!persisted.contains(entry.getKey())) {
+                applyAttributeToLiveEntity(entry.getKey(), entry.getValue(), liveEntity);
+            }
         }
     }
 
     private void applyAttributeToLiveEntity(@NonNull Attribute attribute, double value, @NonNull LivingEntity liveEntity) {
-        if (!liveEntity.isValid() || liveEntity.isDead()) {
+        if (!liveEntity.isInWorld() || liveEntity.isDead()) {
             return;
         }
         AttributeInstance instance = liveEntity.getAttribute(attribute);

@@ -24,14 +24,13 @@ import java.util.function.Supplier;
  * Bars are only touched when their content changed, and are re-added in order only when the
  * visible stack order changes.</p>
  *
- * <p>{@link #render(Player)}, {@link #clear()} and {@link #detach()} must run on the main thread.
+ * <p>{@link #render(Player)}, {@link #clear()}, {@link #detach()}, and
+ * {@link #invalidateCache()} must run on the server thread.
  * Registration and alert methods are thread-safe.</p>
  */
 public final class BossbarComposer {
 
-    /**
-     * Prevents redundant packet dispatch from floating-point jitter while preserving smooth sub-frame lerping.
-     */
+    // Suppress progress updates caused by floating-point jitter.
     private static final double PROGRESS_EPSILON = 1e-5;
 
     private final Supplier<Map<String, BossbarSection>> globalSectionsSupplier;
@@ -39,9 +38,7 @@ public final class BossbarComposer {
     private final PriorityQueue<ActiveAlert> modalAlerts = new PriorityQueue<>();
     private final Object alertLock = new Object();
 
-    /**
-     * Insertion order mirrors the order bars were added on the client. Keys: section id or active alert instance.
-     */
+    // Preserve the client's insertion order. Keys are section ids or active alert instances.
     private Map<Object, Handle> handles = new LinkedHashMap<>();
 
     /**

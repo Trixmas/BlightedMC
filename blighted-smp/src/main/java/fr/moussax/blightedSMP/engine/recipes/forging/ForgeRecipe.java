@@ -1,6 +1,9 @@
 package fr.moussax.blightedSMP.engine.recipes.forging;
 
+import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.InventoryIngredients;
 import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import lombok.Getter;
@@ -35,6 +38,30 @@ public final class ForgeRecipe {
         this.forgedAmount = forgedAmount;
         this.ingredients = List.copyOf(ingredients);
         this.fuelCost = fuelCost;
+    }
+
+    /**
+     * Forges once on the server thread, spending fuel only when the result is delivered.
+     * Returns false if the session, ingredients, fuel, or result delivery are unavailable.
+     */
+    public boolean forge(BlightedPlayer player) {
+        if (!canSpendFuel(player)) return false;
+
+        var plan = InventoryIngredients.plan(player.getPlayer(), ingredients);
+        if (plan.isEmpty()) return false;
+        var result = forgedItem.toItemStack();
+        result.setAmount(forgedAmount);
+        // ponytail: kept — an overflow listener can save the player before the exchange commits.
+        if (!plan.orElseThrow().exchange(result, () -> canSpendFuel(player))) return false;
+
+        player.removeForgeFuel(fuelCost);
+        player.saveData();
+        return true;
+    }
+
+    private boolean canSpendFuel(BlightedPlayer player) {
+        var isCurrentSession = player.getPlayer().isOnline() && BlightedPlayer.get(player.getPlayerId()) == player;
+        return isCurrentSession && BlightedSMP.getInstance().isEnabled() && player.getForgeFuel() >= fuelCost;
     }
 
     /**

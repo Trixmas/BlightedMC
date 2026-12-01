@@ -13,27 +13,23 @@ public class BlightedBlockItems implements RegistryModule<Consumer<BlightedItem>
     @Override
     public void register(Consumer<BlightedItem> registry) {
 
-        BlightedItem blightedWorkbench = new BlightedItem("BLIGHTED_WORKBENCH", ItemType.BLOCK, ItemRarity.UNCOMMON, Material.ENCHANTING_TABLE);
-        blightedWorkbench.setDisplayName("Blighted Workbench");
-        blightedWorkbench.addLore(
-                "§8Placeable Block",
-                "",
-                " §7A crafting table infused with ",
-                " §5blighted energy §7capable",
-                " §7of weaving forbidden magic",
-                " §7into physical form."
+        var blightedWorkbench = new BlightedItem("FORGOTTEN_WORKBENCH", ItemType.BLOCK, ItemRarity.RARE, Material.SCULK_CATALYST);
+        blightedWorkbench.setDisplayName("Forgotten Workbench");
+        blightedWorkbench.description(
+                "An old table used by the",
+                "Forgotten to shape relics",
+                "of the §3Blight§7, its sculk still ",
+                "humming with §3resonance§7."
         );
         blightedWorkbench.glow();
 
         BlightedItem blightedForge = new BlightedItem("BLIGHTED_FORGE", ItemType.BLOCK, ItemRarity.RARE, Material.BLAST_FURNACE);
         blightedForge.setDisplayName("Blighted Forge");
-        blightedForge.addLore(
-                "§8Placeable Machine",
-                "",
-                " §7An industrial crucible powered by ",
-                " §5blighted energy§7, designed to fuse ",
-                " §7magic and metal under heat",
-                " §7intolerable to mortal craft."
+        blightedForge.description(
+                "A corrupted industrial crucible ",
+                "fueled by §3Blight Energy§7, fusing ",
+                "arcane essence and metal",
+                "under unbearable heat."
         );
         blightedForge.glow();
 

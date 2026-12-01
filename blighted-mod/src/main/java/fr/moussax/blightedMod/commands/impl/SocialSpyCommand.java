@@ -14,9 +14,9 @@ public final class SocialSpyCommand extends ModerationCommand {
         ModerationManager manager = getModerationManager();
         boolean enabled = manager.toggleMessageInspect(moderator);
         if (enabled) {
-            inform(moderator, " §6Social Spy §etoggled §aON§e.");
+            inform(moderator, "§6Social Spy §etoggled §aON§e.");
         } else {
-            inform(moderator, " §6Social Spy §etoggled §cOFF§e.");
+            inform(moderator, "§6Social Spy §etoggled §cOFF§e.");
         }
         return true;
     }

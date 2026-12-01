@@ -24,7 +24,7 @@ public final class TargetCommand extends ModerationCommand {
 
         if (arguments.length == 0) {
             blightedModerator.setTargetPlayer(null);
-            inform(moderator, " §eTarget cleared from §fModeration HUD§e.");
+            inform(moderator, "§eTarget cleared from §fModeration HUD§e.");
             return true;
         }
 
@@ -39,7 +39,7 @@ public final class TargetCommand extends ModerationCommand {
         }
 
         blightedModerator.setTargetPlayer(target);
-        inform(moderator, " §eTargeting §d" + target.getName() + " §ewith §fModeration HUD§e.");
+        inform(moderator, "§eTargeting §d" + target.getName() + " §ewith §fModeration HUD§e.");
         return true;
     }
 }

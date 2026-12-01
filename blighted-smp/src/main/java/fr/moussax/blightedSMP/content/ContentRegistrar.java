@@ -1,33 +1,28 @@
 package fr.moussax.blightedSMP.content;
 
-import fr.moussax.blightedSMP.content.entities.BlightedEntities;
-import fr.moussax.blightedSMP.content.fishing.EndFishing;
-import fr.moussax.blightedSMP.content.fishing.NetherFishing;
-import fr.moussax.blightedSMP.content.fishing.OverworldFishing;
-import fr.moussax.blightedSMP.content.fishing.OverworldLavaFishing;
-import fr.moussax.blightedSMP.content.items.BlightedItems;
-import fr.moussax.blightedSMP.content.items.BlightedTools;
-import fr.moussax.blightedSMP.content.items.Bonemerang;
-import fr.moussax.blightedSMP.content.items.GlimmeringEye;
-import fr.moussax.blightedSMP.content.items.Hyperion;
-import fr.moussax.blightedSMP.content.items.KnightsSword;
-import fr.moussax.blightedSMP.content.items.ThermalFuels;
-import fr.moussax.blightedSMP.content.items.armors.FishingArmors;
-import fr.moussax.blightedSMP.content.items.armors.HomodeusArmor;
-import fr.moussax.blightedSMP.content.items.armors.RocketBoots;
+import fr.moussax.blightedSMP.content.artifacts.BlightedArtifacts;
 import fr.moussax.blightedSMP.content.blocks.BlightedBlockItems;
 import fr.moussax.blightedSMP.content.blocks.BlightedBlocks;
-import fr.moussax.blightedSMP.content.items.materials.BlightedMaterials;
-import fr.moussax.blightedSMP.content.items.materials.EndMaterials;
-import fr.moussax.blightedSMP.content.items.materials.FishingMaterials;
-import fr.moussax.blightedSMP.content.items.materials.NetherMaterials;
-import fr.moussax.blightedSMP.content.recipes.*;
-import fr.moussax.blightedSMP.content.rituals.AncientRituals;
+import fr.moussax.blightedSMP.content.entities.BlightedEntities;
+import fr.moussax.blightedSMP.content.equipment.armor.RocketBoots;
+import fr.moussax.blightedSMP.content.equipment.tools.BlightedTools;
+import fr.moussax.blightedSMP.content.equipment.weapons.Bonemerang;
+import fr.moussax.blightedSMP.content.equipment.weapons.GlimmeringEye;
+import fr.moussax.blightedSMP.content.equipment.weapons.KnightsSword;
+import fr.moussax.blightedSMP.content.materials.ThermalFuels;
+import fr.moussax.blightedSMP.content.recipes.EquipmentRecipes;
+import fr.moussax.blightedSMP.content.recipes.ForgeRecipes;
+import fr.moussax.blightedSMP.content.recipes.MaterialRecipes;
+import fr.moussax.blightedSMP.content.systems.fishing.loot.EndFishing;
+import fr.moussax.blightedSMP.content.systems.fishing.loot.NetherFishing;
+import fr.moussax.blightedSMP.content.systems.fishing.loot.OverworldFishing;
+import fr.moussax.blightedSMP.content.systems.fishing.loot.OverworldLavaFishing;
+import fr.moussax.blightedSMP.content.systems.rituals.AncientRituals;
+import fr.moussax.blightedSMP.engine.blocks.BlightedBlock;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.rituals.AncientRitual;
 import fr.moussax.blightedSMP.engine.fishing.registry.FishingRegistryHandler;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
-import fr.moussax.blightedSMP.engine.blocks.BlightedBlock;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedRecipe;
 import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
 import fr.moussax.blightedSMP.registry.RegistryModule;
@@ -46,19 +41,12 @@ public final class ContentRegistrar {
     }
 
     public static final List<RegistryModule<Consumer<BlightedItem>>> ITEM_MODULES = List.of(
-            new BlightedMaterials(),
             new Bonemerang(),
             new GlimmeringEye(),
             new KnightsSword(),
-            new HomodeusArmor(),
             new RocketBoots(),
             new ThermalFuels(),
-            new FishingArmors(),
-            new BlightedItems(),
-            new FishingMaterials(),
-            new NetherMaterials(),
-            new EndMaterials(),
-            new Hyperion(),
+            new BlightedArtifacts(),
             new BlightedTools(),
             new BlightedBlockItems()
     );
@@ -69,10 +57,7 @@ public final class ContentRegistrar {
 
     public static final List<RegistryModule<Consumer<BlightedRecipe>>> RECIPE_MODULES = List.of(
             new MaterialRecipes(),
-            new NetherMaterialRecipes(),
-            new EndRecipes(),
-            new EquipmentRecipes(),
-            new FishingArmorsRecipes()
+            new EquipmentRecipes()
     );
 
     public static final List<RegistryModule<Consumer<ForgeRecipe>>> FORGE_MODULES = List.of(

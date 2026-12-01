@@ -34,7 +34,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
     private final Menu previousMenu;
     private boolean canInvoke = false;
     private int lastPlayerLevel = -1;
-    private double lastPlayerGems = -1;
+    private double lastPlayerBlight = -1;
 
     public RitualAltarMenu(AncientRitual ritual, Menu previousMenu) {
         super("Rituals Altar", 54);
@@ -56,11 +56,11 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
 
         BlightedPlayer blightedPlayer = BlightedPlayer.get(player);
         int currentLevel = player.getLevel();
-        double currentGems = blightedPlayer != null ? blightedPlayer.getGems() : 0;
+        double currentBlight = blightedPlayer != null ? blightedPlayer.getBlight() : 0;
 
-        if (initialCanInvoke != this.canInvoke || lastPlayerLevel != currentLevel || lastPlayerGems != currentGems) {
+        if (initialCanInvoke != this.canInvoke || lastPlayerLevel != currentLevel || lastPlayerBlight != currentBlight) {
             this.lastPlayerLevel = currentLevel;
-            this.lastPlayerGems = currentGems;
+            this.lastPlayerBlight = currentBlight;
             refresh(player);
         }
     }
@@ -146,10 +146,10 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
 
         boolean hasItems = requiredCounts.entrySet().stream()
                 .allMatch(entry -> inventoryCounts.getOrDefault(entry.getKey(), 0) >= entry.getValue());
-        boolean hasGems = blightedPlayer.hasGems(ritual.getGemsCost());
+        boolean hasBlight = blightedPlayer.hasBlight(ritual.getBlightCost());
         boolean hasXp = player.getLevel() >= ritual.getLevelCost();
 
-        this.canInvoke = hasItems && hasGems && hasXp;
+        this.canInvoke = hasItems && hasBlight && hasXp;
     }
 
     private Map<String, Integer> aggregateRequirements() {
@@ -190,7 +190,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         ItemStack shriekerIcon = new ItemBuilder(Material.SCULK_SHRIEKER, "§5The Altar")
                 .addLore(
                         "§7The Ritual Altar allows you to offer",
-                        "§7rare sacrifices, gems, and experience",
+                        "§7rare sacrifices, §3Blight§7, and experience",
                         "§7to invoke ancient forgotten entities."
                 )
                 .toItemStack();
@@ -223,8 +223,8 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
                 builder.addLore(" §8‣ " + Utilities.extractIngredientName(ingredient) + " §8x" + ingredient.getAmount());
             }
 
-            if (ritual.getGemsCost() > 0) {
-                builder.addLore(" §8‣ §d" + Formatter.formatDecimalWithCommas(ritual.getGemsCost()) + "✵ Gems");
+            if (ritual.getBlightCost() > 0) {
+                builder.addLore(" §8‣ §3" + Formatter.formatDecimalWithCommas(ritual.getBlightCost()) + "❖ Blight");
             }
             if (ritual.getLevelCost() > 0) {
                 builder.addLore(" §8‣ §3" + Formatter.formatDecimalWithCommas(ritual.getLevelCost()) + "◎ EXP Levels");
@@ -276,7 +276,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         for (RecipeIngredient ingredient : ritual.getOfferings()) {
             Utilities.consumeItemsFromInventory(player, ingredient);
         }
-        BlightedPlayer.get(player).removeGems(ritual.getGemsCost());
+        BlightedPlayer.get(player).removeBlight(ritual.getBlightCost());
         player.setLevel(player.getLevel() - ritual.getLevelCost());
     }
 
@@ -292,25 +292,25 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         consumeIngredients(player);
         close();
 
-        Bukkit.broadcastMessage("§5 ☤ §f" + player.getName() + " §dhas started an §5Ancient Ritual§d!");
+        var summonerName = player.getName();
+        Bukkit.broadcastMessage("§5☤ §f" + summonerName + " §dhas started an §5Ancient Ritual§d!");
 
-        Location spawnLoc = player.getLocation().add(player.getLocation().getDirection().setY(0).normalize().multiply(3));
-        spawnLoc.setY(player.getLocation().getY());
+        Location spawnLocation = player.getLocation().add(player.getLocation().getDirection().setY(0).normalize().multiply(3));
+        spawnLocation.setY(player.getLocation().getY());
 
-        BlightedSounds.ANCIENT_MOB_SPAWN.play(spawnLoc);
-        RitualAnimations.playRiteAnimation(BlightedSMP.getInstance(), spawnLoc, () -> handleFinalImpact(spawnLoc));
+        BlightedSounds.ANCIENT_MOB_SPAWN.play(spawnLocation);
+        RitualAnimations.playRiteAnimation(BlightedSMP.getInstance(), spawnLocation,
+                () -> handleFinalImpact(spawnLocation, summonerName));
     }
 
-    private void handleFinalImpact(Location location) {
-        Player player = getPlayer();
-        if (ritual.getSummonedCreature() == null || player == null) {
-            return;
-        }
+    private void handleFinalImpact(Location location, String summonerName) {
+        var summonedCreature = ritual.getSummonedCreature();
+        if (summonedCreature == null) return;
 
-        Bukkit.broadcastMessage("§5 ☤ §dThe §4" + ritual.getSummonedCreature().getName() + " §dhas been summoned by §f" + player.getName() + "§d.");
+        Bukkit.broadcastMessage("§5☤ §dThe §4" + summonedCreature.getName() + " §dhas been summoned by §f" + summonerName + "§d.");
 
-        AncientCreature creature = ritual.getSummonedCreature().createInstance();
-        creature.summoner(player);
+        var creature = summonedCreature.createInstance();
+        creature.summoner(summonerName);
         creature.spawn(location);
     }
 }

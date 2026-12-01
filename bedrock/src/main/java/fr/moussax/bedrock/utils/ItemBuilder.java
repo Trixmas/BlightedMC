@@ -71,11 +71,9 @@ public class ItemBuilder {
     }
 
     /**
-     * Creates an item builder from a material with an amount.
+     * Creates an item builder with an explicit amount.
      *
-     * @param material the item material
-     * @param amount   the item amount
-     * @throws IllegalArgumentException if the amount exceeds the material stack size
+     * @throws IllegalArgumentException if the amount is outside 1 through 99
      */
     public ItemBuilder(@NonNull Material material, int amount) {
         this(new ItemStack(material, validateAmount(material, amount)));
@@ -93,10 +91,9 @@ public class ItemBuilder {
     }
 
     /**
-     * Creates an item builder from a material with a display name.
+     * Sets a display name with color codes and an explicit amount.
      *
-     * @param material    the item material
-     * @param displayName the item display name
+     * @throws IllegalArgumentException if the amount is outside 1 through 99
      */
     public ItemBuilder(@NonNull Material material, int amount, @NonNull String displayName) {
         this(new ItemStack(material, validateAmount(material, amount)));
@@ -147,9 +144,8 @@ public class ItemBuilder {
             url = object.get("url").getAsString();
         }
 
-        UUID id = UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));
-        String profileName = id.toString().replace("-", "").substring(0, 16);
-        PlayerProfile profile = Bukkit.createPlayerProfile(id, profileName);
+        UUID id = UUID.randomUUID();
+        PlayerProfile profile = Bukkit.createPlayerProfile(id, id.toString().substring(0, 16));
         PlayerTextures textures = profile.getTextures();
 
         try {
@@ -279,11 +275,8 @@ public class ItemBuilder {
     }
 
     /**
-     * Sets the item amount.
-     *
-     * @param amount the item amount
-     * @return this builder
-     * @throws IllegalArgumentException if the amount exceeds the maximum stack size
+     * @throws IllegalArgumentException if the amount is below one or above the configured
+     *                                  maximum stack size, which defaults to 99 for this check
      */
     public ItemBuilder setAmount(int amount) {
         int effectiveMax = itemMeta.hasMaxStackSize() ? itemMeta.getMaxStackSize() : 99;
@@ -1133,11 +1126,9 @@ public class ItemBuilder {
     }
 
     /**
-     * Builds the configured item.
+     * Applies pending changes and returns the builder's mutable stack.
      *
-     * <p>Applies all deferred modifications before returning the result.</p>
-     *
-     * @return the configured item stack
+     * <p>Clone the result if it needs to remain independent of later changes to this builder.</p>
      */
     public ItemStack toItemStack() {
         applyEnchantments();
@@ -1155,20 +1146,12 @@ public class ItemBuilder {
         return item;
     }
 
-    /**
-     * Returns a copy of the current item.
-     *
-     * @return a cloned item stack
-     */
+    /** Copies the current stack. Use {@link #toItemStack()} first to apply pending changes. */
     public ItemStack getItem() {
         return item.clone();
     }
 
-    /**
-     * Returns a copy of the current item metadata.
-     *
-     * @return cloned item metadata
-     */
+    /** Returns a copy of the builder's current metadata. */
     public ItemMeta getItemMeta() {
         return itemMeta.clone();
     }

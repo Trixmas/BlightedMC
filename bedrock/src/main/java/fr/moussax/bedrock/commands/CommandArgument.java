@@ -23,9 +23,8 @@ public @interface CommandArgument {
     int position();
 
     /**
-     * Sequence of preceding literal argument steps required for these suggestions to apply.
-     *
-     * <p>Evaluated sequentially against the preceding arguments leading up to {@link #position()}.
+     * Matches the arguments immediately before {@link #position()}, ignoring case.
+     * Separate alternatives for one step with {@code |}. An empty path matches any preceding arguments.
      */
     String[] path() default {};
 

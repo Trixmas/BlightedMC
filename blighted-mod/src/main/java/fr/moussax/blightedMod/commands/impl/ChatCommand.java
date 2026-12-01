@@ -16,7 +16,7 @@ public final class ChatCommand extends ModerationCommand {
     protected boolean executeModeration(Player player, Command command, String label, String[] arguments) {
         if (arguments.length == 0) {
             ModerationManager.ChatChannel currentChannel = getModerationManager().getChatChannel(player);
-            inform(player, " §7You are now in the §d" + currentChannel.name() + " §7channel.");
+            inform(player, "§7You are now in the §d" + currentChannel.name() + " §7channel.");
             warn(player, "Usage: /chat <staff|all>");
             return true;
         }
@@ -24,13 +24,13 @@ public final class ChatCommand extends ModerationCommand {
         String targetChannel = arguments[0].toLowerCase();
         if (targetChannel.equals("staff") || targetChannel.equals("s")) {
             getModerationManager().setChatChannel(player, ModerationManager.ChatChannel.STAFF);
-            inform(player, " §7You are now in the §dSTAFF §7channel.");
+            inform(player, "§7You are now in the §dSTAFF §7channel.");
             return true;
         }
 
         if (targetChannel.equals("all") || targetChannel.equals("a") || targetChannel.equals("global") || targetChannel.equals("normal")) {
             getModerationManager().setChatChannel(player, ModerationManager.ChatChannel.ALL);
-            inform(player, " §7You are now in the §dALL §7channel.");
+            inform(player, "§7You are now in the §dALL §7channel.");
             return true;
         }
 

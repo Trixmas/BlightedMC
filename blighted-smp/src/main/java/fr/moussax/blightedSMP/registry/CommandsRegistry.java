@@ -4,6 +4,7 @@ import fr.moussax.bedrock.commands.CommandRegistrar;
 import fr.moussax.bedrock.commands.TabSuggestionRegistry;
 import fr.moussax.blightedSMP.commands.impl.*;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
+import fr.moussax.blightedSMP.engine.entities.components.SoulCorruptionRegistry;
 import fr.moussax.blightedSMP.engine.entities.registry.EntitiesRegistry;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
@@ -39,8 +40,7 @@ public final class CommandsRegistry {
         // Administrator Commands
         registrar.register("spawncustommob", new SpawnCustomMobCommand());
         registrar.register("giveitem", new GiveItemCommand());
-        registrar.register("gems", new GemsCommand());
-        registrar.register("tppos", new TeleportPositionCommand());
+        registrar.register("blight", new BlightCommand());
         GamemodeCommands gamemodeCommands = new GamemodeCommands();
         registrar.register("gmc", gamemodeCommands);
         registrar.register("gms", gamemodeCommands);
@@ -51,18 +51,13 @@ public final class CommandsRegistry {
         registrar.register("nightvision", new NightVisionCommand());
         registrar.register("speed", new SpeedCommand());
         registrar.register("butcher", new ButcherCommand());
+        registrar.register("scan", new ScanEntitiesCommand());
         registrar.register("loop", new LoopCommand());
         registrar.register("test", new TestCommand());
+        registrar.register("kit", new KitCommand());
+        registrar.register("combattest", new CombatTestCommand());
     }
 
-    /**
-     * Creates and configures the shared tab completion suggestion registry.
-     *
-     * <p>The registry exposes dynamic suggestions for online players,
-     * registered custom items, and registered custom entities.</p>
-     *
-     * @return configured tab suggestion registry
-     */
     private static TabSuggestionRegistry createSuggestionRegistry() {
         TabSuggestionRegistry suggestions = new TabSuggestionRegistry();
 
@@ -85,6 +80,7 @@ public final class CommandsRegistry {
                 .toList()
         );
 
+        suggestions.register("$corruption_affixes", SoulCorruptionRegistry::getAffixIds);
         return suggestions;
     }
 }

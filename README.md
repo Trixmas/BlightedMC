@@ -1,31 +1,43 @@
 # BlightedMC
 
-A Spigot 26.3 plugin providing a high-difficulty survival experience inspired by custom RPG mechanics. Vanilla Minecraft is no longer challenging enough. That's why we're bringing you BlightedMC!
+[![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Trixmas/badge.svg)](https://hub.xerj.org/contributors/Trixmas)
 
-## Features
+A Minecraft server plugin delivering a high-difficulty survival experience with custom mobs, weapons, and much more.
 
-- **Custom Item Engine:** Declarative item definitions with custom stats, abilities, full-set armor bonuses, and restriction rules.
-- **Entity & Component System:** Custom mob prototypes with dynamic affixes, visual particle halos, and spawning engines.
-- **Loot & Recipe Pipelines:** Weighted and probabilistic drop strategies paired with custom workbench forging.
-- **Player Resource State:** Native player mana, gems currency, forge fuel, and dynamic action bar HUD rendering.
+Vanilla Minecraft is no longer **CHALLENGING** enough. That's why the Blight is now corrupting your world to put your
+survival skills to the test.
 
-## Architecture
+## Demo
 
-- **`bedrock`**: Core framework module handling UI menus, action bars, announcements, scheduling, and utility systems.
-- **`blighted-smp`**: Primary SMP plugin module containing custom items, mobs, abilities, recipes, and gameplay mechanics.
-- **`blighted-mod`**: Moderation plugin attaching to the SMP server.
+This demo showcases some of BlightedMC's gameplay mechanics. Explore
+the [BlightedMC Wiki](https://github.com/Trixmas/BlightedMC/wiki) to discover everything the Blight has to offer.
+
+https://github.com/user-attachments/assets/45c34ca7-a766-4bbe-94bd-d053cf85b781
+
+https://github.com/user-attachments/assets/5f23ecd6-8307-4751-b913-3669e601bcb3
+
+## Project Structure
+
+- **`bedrock`**: Shared framework powering the plugins.
+- **`blighted-smp`**: Main plugin introducing custom survival content and mechanics.
+- **`blighted-mod`**: Server moderation and management tools.
 
 ## Requirements
 
-- Java 26
-- Spigot 26.3 server build
+- Java 26+
+- Spigot 26.3
+- Maven (for building from source)
 
-## Building from Source
+## Getting Started
 
-Build the multi-module project using Maven:
+Clone the repository and build the project from its root:
 
 ```bash
 mvn clean package
 ```
 
-The compiled plugin JAR will be located at `blighted-smp/target/blighted-smp-1.0-SNAPSHOT.jar`. Copy the JAR file to your server's `plugins/` directory.
+1. Copy the `blighted-smp` JAR from its `target/` directory into your server's `plugins/` directory.
+2. Optionally, install `blighted-mod` for moderation tools.
+3. Start your server.
+
+*May the Blight be with you.*

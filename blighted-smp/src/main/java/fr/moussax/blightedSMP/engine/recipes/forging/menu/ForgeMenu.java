@@ -1,16 +1,17 @@
 package fr.moussax.blightedSMP.engine.recipes.forging.menu;
 
-import fr.moussax.blightedSMP.content.sound.BlightedSounds;
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
-import fr.moussax.blightedSMP.engine.recipes.forging.ForgeFuel;
-import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
-import fr.moussax.bedrock.ui.menu.Menu;
-import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.bedrock.scheduling.PluginContext;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.bedrock.text.Messenger;
+import fr.moussax.bedrock.ui.menu.Menu;
+import fr.moussax.bedrock.ui.menu.TickableMenu;
+import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.blightedSMP.content.sound.BlightedSounds;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
+import fr.moussax.blightedSMP.engine.recipes.forging.ForgeFuel;
+import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -18,11 +19,8 @@ import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
-import fr.moussax.bedrock.ui.menu.TickableMenu;
-
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
 public final class ForgeMenu extends Menu implements TickableMenu {
 
@@ -204,8 +202,8 @@ public final class ForgeMenu extends Menu implements TickableMenu {
 
             builder.addLore(
                     "",
-                    " §8Consumes §6🪣 " + Formatter.formatDecimalWithCommas(recipe.getFuelCost()) + "mB §8of fuel to ",
-                    " §8start the forging process.",
+                    " §8Consumes §6🪣 " + Formatter.formatDecimalWithCommas(recipe.getFuelCost()) + "mB §8of fuel",
+                    " §8when forging finishes.",
                     "",
                     canForge ? "§eClick to confirm!" : "§cMissing ingredients or insufficient fuel!"
             ).setEnchantmentGlint(canForge);
@@ -272,8 +270,8 @@ public final class ForgeMenu extends Menu implements TickableMenu {
                         "   §8‣ §fMagma Block §8- §640mB",
                         "   §8‣ §fBlaze Rod §8- §6200mB",
                         "   §8‣ §fLava Bucket §8- §61,000mB",
-                        "   §8‣ §eEnchanted Coal §8- §63,000mB",
-                        "   §8‣ §bEnchanted Lava Bucket §8- §610,000mB ",
+                        "   §8‣ §eSmoldering Ember §8- §63,000mB",
+                        "   §8‣ §bBlazing Bucket §8- §610,000mB ",
                         "   §8‣ §dMagma Bucket §8- §620,000mB",
                         "   §8‣ §cPlasma Bucket §8- §650,000mB",
                         ""
@@ -321,7 +319,8 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         if (addedFuel > 0) {
             blightedPlayer.addForgeFuel(addedFuel);
             blightedPlayer.saveData();
-            player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL_LAVA, 1f, 0f);
+            player.playSound(player.getLocation(), Sound.ITEM_BUCKET_FILL_LAVA, 0.9f, 0.6f);
+            player.playSound(player.getLocation(), Sound.BLOCK_SCULK_CHARGE, 0.35f, 0.55f);
             refresh(player);
         } else {
             Messenger.warn(player, "No suitable fuel found in your inventory!");
@@ -377,12 +376,6 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         this.isForging = true;
         this.canForge = false;
 
-        BlightedPlayer blightedPlayer = BlightedPlayer.get(player);
-
-        consumeIngredients(player);
-        blightedPlayer.removeForgeFuel(recipe.getFuelCost());
-        blightedPlayer.saveData();
-
         refresh(player);
         BlightedSounds.FORGE_ITEM.play(player.getLocation());
 
@@ -412,32 +405,25 @@ public final class ForgeMenu extends Menu implements TickableMenu {
             setStatusSlot(ITEM_INDICATOR, Material.PURPLE_STAINED_GLASS_PANE);
         }, 18L);
 
-        PluginContext.delay(() -> {
-            Player viewingPlayer = getPlayer();
-            if (viewingPlayer == null || !viewingPlayer.isOnline()) {
-                this.isForging = false;
-                return;
+        PluginContext.delay(() -> finishForging(player), 22L);
+    }
+
+    private void finishForging(Player player) {
+        try {
+            if (getPlayer() != player) return;
+            var blightedPlayer = BlightedPlayer.get(player);
+            if (blightedPlayer != null && !recipe.forge(blightedPlayer)) {
+                Messenger.warn(player, "Could not forge this item. Check your ingredients, fuel, and inventory space.");
             }
-
-            ItemStack result = recipe.getForgedItem().toItemStack().clone();
-            result.setAmount(recipe.getForgedAmount());
-
-            HashMap<Integer, ItemStack> leftover = viewingPlayer.getInventory().addItem(result);
-            for (ItemStack item : leftover.values()) {
-                viewingPlayer.getWorld().dropItemNaturally(viewingPlayer.getLocation(), item);
-            }
-
+        } finally {
             this.isForging = false;
-
-            if (viewingPlayer.getOpenInventory().getTopInventory().getHolder() instanceof ForgeMenu) {
-                refresh(viewingPlayer);
-            }
-        }, 22L);
+        }
+        if (player.getOpenInventory().getTopInventory().getHolder() == this) refresh(player);
     }
 
     private void updateStatusPanes(Material material, int[] slots) {
         Player player = getPlayer();
-        if (player == null || !(player.getOpenInventory().getTopInventory().getHolder() instanceof ForgeMenu)) {
+        if (player == null || player.getOpenInventory().getTopInventory().getHolder() != this) {
             return;
         }
 
@@ -450,18 +436,12 @@ public final class ForgeMenu extends Menu implements TickableMenu {
 
     private void setStatusSlot(int slot, Material material) {
         Player player = getPlayer();
-        if (player == null || !(player.getOpenInventory().getTopInventory().getHolder() instanceof ForgeMenu)) {
+        if (player == null || player.getOpenInventory().getTopInventory().getHolder() != this) {
             return;
         }
 
         ItemStack pane = new ItemBuilder(material).hideTooltip().toItemStack();
         setItem(slot, pane);
         inventory.setItem(slot, pane);
-    }
-
-    private void consumeIngredients(Player player) {
-        for (RecipeIngredient ingredient : recipe.getIngredients()) {
-            Utilities.consumeItemsFromInventory(player, ingredient);
-        }
     }
 }

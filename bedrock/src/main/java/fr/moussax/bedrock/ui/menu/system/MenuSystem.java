@@ -181,13 +181,18 @@ public final class MenuSystem {
             tickTask.cancel();
         }
 
-        // Close all active menus
-        new ArrayList<>(activeMenus.keySet()).forEach(playerId -> {
-            Player player = plugin.getServer().getPlayer(playerId);
-            if (player != null && player.isOnline()) {
-                player.closeInventory();
+        for (var playerId : List.copyOf(activeMenus.keySet())) {
+            var player = plugin.getServer().getPlayer(playerId);
+            if (player == null || !player.isOnline()) continue;
+
+            var inventory = player.getOpenInventory().getTopInventory();
+            if (!(inventory.getHolder() instanceof Menu menu)) continue;
+            // Spigot skips the inventory close listener after disabling its plugin.
+            if (!plugin.isEnabled()) {
+                menu.onClose(player, inventory);
             }
-        });
+            player.closeInventory();
+        }
 
         menuHistory.clear();
         activeMenus.clear();

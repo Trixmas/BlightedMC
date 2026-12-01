@@ -15,17 +15,15 @@ import java.util.function.Supplier;
 /**
  * Registry for dynamic, lazily evaluated tab completion providers.
  *
- * <p>Keys are case-insensitive and typically prefixed with {@code $} (such as {@code $players}).
+ * <p>Keys are case-insensitive. Use a {@code $} prefix to reference a key from
+ * {@link CommandArgument#suggestions()}.</p>
  */
 public final class TabSuggestionRegistry {
 
     private final Map<String, Function<@Nullable CommandSender, List<String>>> providers = new HashMap<>();
 
     /**
-     * Registers a sender-aware dynamic tab completion provider under a symbolic key.
-     *
-     * @param key      symbolic suggestion key (such as {@code $players})
-     * @param provider function evaluated with the command sender whenever completion is requested
+     * Registers or replaces the provider for this key. The provider receives the sender at resolution time.
      */
     public void register(@NonNull String key, @NonNull Function<@Nullable CommandSender, List<String>> provider) {
         Objects.requireNonNull(key, "key");
@@ -34,10 +32,7 @@ public final class TabSuggestionRegistry {
     }
 
     /**
-     * Registers a context-free dynamic tab completion provider under a symbolic key.
-     *
-     * @param key      symbolic suggestion key (such as {@code $players})
-     * @param provider supplier evaluated whenever completion is requested
+     * Registers or replaces the provider for this key with one that can resolve suggestions for any sender.
      */
     public void register(@NonNull String key, @NonNull Supplier<List<String>> provider) {
         Objects.requireNonNull(provider, "provider");
@@ -45,11 +40,10 @@ public final class TabSuggestionRegistry {
     }
 
     /**
-     * Resolves dynamic suggestions registered under a symbolic key for a specific command sender.
+     * Evaluates the provider for a key.
      *
-     * @param sender command sender requesting completion, or {@code null}
-     * @param key    symbolic suggestion key
-     * @return list of suggestions provided by the registered key, or {@code null} when unregistered
+     * @param sender the requesting sender, or {@code null} for a lookup without a sender
+     * @return an unmodifiable list with null suggestions omitted, or {@code null} for an unregistered key
      */
     public @Nullable List<String> resolve(@Nullable CommandSender sender, @NonNull String key) {
         Function<@Nullable CommandSender, List<String>> provider = providers.get(normalizeKey(key));
@@ -67,10 +61,7 @@ public final class TabSuggestionRegistry {
     }
 
     /**
-     * Resolves dynamic suggestions registered under a symbolic key without sender context.
-     *
-     * @param key symbolic suggestion key
-     * @return list of suggestions provided by the registered key, or {@code null} when unregistered
+     * Resolves suggestions by passing a null sender to {@link #resolve(CommandSender, String)}.
      */
     public @Nullable List<String> resolve(@NonNull String key) {
         return resolve(null, key);

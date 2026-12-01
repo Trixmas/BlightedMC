@@ -1,67 +1,104 @@
 package fr.moussax.blightedSMP.commands.impl;
 
+import fr.moussax.bedrock.commands.CommandArgument;
+import fr.moussax.bedrock.ui.actionbar.Actionbar;
 import fr.moussax.blightedSMP.commands.AdminCommand;
 import org.bukkit.command.Command;
 import org.bukkit.entity.Player;
 
-import static fr.moussax.bedrock.text.InteractiveMessage.text;
 import static fr.moussax.bedrock.text.Messenger.inform;
 import static fr.moussax.bedrock.text.Messenger.warn;
 
+@CommandArgument(position = 0, suggestions = {"$players", "*", "1", "2", "3", "5", "10"})
+@CommandArgument(position = 1, suggestions = {"1", "2", "3", "5", "10"})
 public final class SpeedCommand extends AdminCommand {
+
+    private static final int MIN_SPEED = 1;
+    private static final int MAX_SPEED = 10;
+    private static final float DEFAULT_WALK_SPEED = 0.2f;
+    private static final float DEFAULT_FLY_SPEED = 0.1f;
+
     @Override
     protected boolean executeAdmin(Player player, Command command, String label, String[] args) {
+        if (args.length > 2) {
+            warn(player, "Usage: /speed [player] [1-10]");
+            return false;
+        }
+
         if (args.length == 0) {
-            applySpeed(player, 1);
+            applySpeed(player, MIN_SPEED);
             return true;
         }
 
-        if (args.length != 1) {
-            inform(player, "Usage: /speed <1-10>");
+        var firstAsIntensity = tryParseIntensity(args[0]);
+        if (firstAsIntensity != null) {
+            if (args.length > 1) {
+                warn(player, "Usage: /speed [player] [1-10]");
+                return false;
+            }
+            if (!isInRange(firstAsIntensity)) {
+                warn(player, "Speed must be a value between §4" + MIN_SPEED + " §cand §4" + MAX_SPEED + "§c.");
+                return false;
+            }
+            applySpeed(player, firstAsIntensity);
             return true;
         }
 
-        final int intensity;
+        var targets = resolveTargets(player, args[0]);
+        if (targets.isEmpty()) return false;
 
-        try {
-            intensity = Integer.parseInt(args[0]);
-        } catch (NumberFormatException exception) {
-            warn(player, "Speed must be a value between §41 §cand §410§c.");
-            return true;
+        var intensity = MIN_SPEED;
+        if (args.length == 2) {
+            var parsed = tryParseIntensity(args[1]);
+            if (parsed == null || !isInRange(parsed)) {
+                warn(player, "Speed must be a value between §4" + MIN_SPEED + " §cand §4" + MAX_SPEED + "§c.");
+                return false;
+            }
+            intensity = parsed;
         }
 
-        if (intensity < 1 || intensity > 10) {
-            warn(player, "Speed must be a value between §41 §cand §410§c.");
-            return true;
+        for (var target : targets) {
+            applySpeed(target, intensity);
         }
 
-        applySpeed(player, intensity);
+        if (targets.size() > 1 || !targets.getFirst().equals(player)) {
+            var targetLabel = targets.size() > 1 ? "§dall online players" : "§d" + targets.getFirst().getName();
+            var action = intensity == MIN_SPEED ? "§eReset speed for " : "§eSet speed to §d" + intensity + " §efor ";
+            inform(player, action + targetLabel + "§e.");
+        }
+
         return true;
     }
 
-    private void applySpeed(Player player, int intensity) {
-        float speed = Math.min(1.0f, (intensity + 1) / 10.0f);
+    private void applySpeed(Player target, int intensity) {
+        var isFlying = target.getAllowFlight() && target.isFlying();
+        var defaultSpeed = isFlying ? DEFAULT_FLY_SPEED : DEFAULT_WALK_SPEED;
+        var scaledSpeed = defaultSpeed + (1.0f - defaultSpeed) * ((intensity - MIN_SPEED) / (float) (MAX_SPEED - MIN_SPEED));
+        var modeName = isFlying ? "Flying" : "Walking";
 
-        boolean flying = player.getAllowFlight() && player.isFlying();
-        String type = flying ? "Flying" : "Walking";
-
-        if (flying) {
-            player.setFlySpeed(speed);
+        if (isFlying) {
+            target.setFlySpeed(scaledSpeed);
         } else {
-            player.setWalkSpeed(speed);
+            target.setWalkSpeed(scaledSpeed);
         }
 
-        if (intensity == 1) {
-            inform(player, " §f" + type + " Speed §ehas been reset.");
+        if (intensity == MIN_SPEED) {
+            Actionbar.send(target, "§f§l" + modeName + " Speed §fhas been §cRESET");
             return;
         }
 
-        text(" §f" + type + " Speed §eset to §d" + intensity + "§e. ")
-                .hoverAndExecute(
-                        "§4[§c➟ Reset§4]",
-                        "§eClick to reset your §6" + type.toLowerCase() + " speed§e.",
-                        "/speed 1"
-                )
-                .send(player);
+        Actionbar.send(target, "§f§l" + modeName + " Speed §fset to §e" + intensity);
+    }
+
+    private Integer tryParseIntensity(String token) {
+        try {
+            return Integer.parseInt(token);
+        } catch (NumberFormatException _) {
+            return null;
+        }
+    }
+
+    private boolean isInRange(int intensity) {
+        return intensity >= MIN_SPEED && intensity <= MAX_SPEED;
     }
 }

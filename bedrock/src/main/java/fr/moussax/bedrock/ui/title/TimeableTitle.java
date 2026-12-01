@@ -5,9 +5,7 @@ import org.jspecify.annotations.NonNull;
 import java.time.Duration;
 
 /**
- * Encapsulates display timing parameters for Minecraft titles and subtitles.
- *
- * <p>All timing values are specified in Minecraft server ticks (20 ticks = 1 second).</p>
+ * Display timing for titles and subtitles in server ticks. Negative values are clamped to zero.
  *
  * @param fadeIn  number of ticks to transition from transparent to full opacity
  * @param stay    number of ticks the title remains at full opacity
@@ -26,7 +24,7 @@ public record TimeableTitle(int fadeIn, int stay, int fadeOut) {
     public static final TimeableTitle ALERT = new TimeableTitle(0, 30, 10);
 
     /**
-     * Instant appearance without fade: 0 fade-in, 1.5s stay, 0.5s fade-out (0, 30, 10).
+     * Instant appearance with a 1.5-second stay and a half-second fade-out.
      */
     public static final TimeableTitle INSTANT = new TimeableTitle(0, 30, 10);
 
@@ -70,45 +68,26 @@ public record TimeableTitle(int fadeIn, int stay, int fadeOut) {
         return fadeIn + stay + fadeOut;
     }
 
-    /**
-     * Creates a timing specification using tick values.
-     *
-     * @param fadeIn  fade-in ticks
-     * @param stay    stay ticks
-     * @param fadeOut fade-out ticks
-     * @return the timing configuration
-     */
     public static TimeableTitle of(int fadeIn, int stay, int fadeOut) {
         return new TimeableTitle(fadeIn, stay, fadeOut);
     }
 
     /**
-     * Creates a timing specification with a custom stay duration, using default 10-tick fade-in and 20-tick fade-out.
-     *
-     * @param stayTicks stay ticks
-     * @return the timing configuration
+     * Uses a custom stay in ticks with the standard 10-tick fade-in and 20-tick fade-out.
      */
     public static TimeableTitle stay(int stayTicks) {
         return new TimeableTitle(10, stayTicks, 20);
     }
 
     /**
-     * Creates a timing specification using Java {@link Duration} values.
-     *
-     * @param fadeIn  fade-in duration
-     * @param stay    stay duration
-     * @param fadeOut fade-out duration
-     * @return the timing configuration
+     * Rounds each duration, measured in milliseconds, to the nearest 50-millisecond tick.
      */
     public static TimeableTitle of(@NonNull Duration fadeIn, @NonNull Duration stay, @NonNull Duration fadeOut) {
         return new TimeableTitle(toTicks(fadeIn), toTicks(stay), toTicks(fadeOut));
     }
 
     /**
-     * Creates a timing specification with a custom stay {@link Duration} and default fades.
-     *
-     * @param stay stay duration
-     * @return the timing configuration
+     * Rounds the stay duration to ticks and uses the standard fade timings.
      */
     public static TimeableTitle stay(@NonNull Duration stay) {
         return new TimeableTitle(10, toTicks(stay), 20);

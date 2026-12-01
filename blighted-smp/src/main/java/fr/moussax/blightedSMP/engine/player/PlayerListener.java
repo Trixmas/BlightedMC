@@ -1,21 +1,24 @@
 package fr.moussax.blightedSMP.engine.player;
 
-import fr.moussax.bedrock.ui.title.TimeableTitle;
-import fr.moussax.bedrock.ui.title.Title;
+import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
-import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
+import fr.moussax.blightedSMP.engine.player.cinematic.FirstJoinCinematic;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Sound;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
+import org.bukkit.event.player.PlayerRespawnEvent;
+
+import java.io.IOException;
+import java.util.logging.Level;
 
 public final class PlayerListener implements Listener {
 
@@ -23,36 +26,19 @@ public final class PlayerListener implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         BlightedPlayer.get(event.getPlayer());
-        event.setJoinMessage(" §f" + event.getPlayer().getName() + " §7joined the SMP.");
+        event.setJoinMessage("§f" + event.getPlayer().getName() + " §7joined the SMP.");
+
+        if (!player.isDead()) restorePendingItems(player);
 
         if (!player.hasPlayedBefore()) {
-            player.getInventory().setHelmet(ItemRegistry.get("BLIGHTED_BANNER").toItemStack());
-            player.getInventory().setItemInOffHand(ItemRegistry.get("BLIGHTED_CODEX").toItemStack());
-
-            player.setHealth(4.0);
-            player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 100, 0, false, false, false));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 140, 0, false, false, false));
-            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 1, false, false, false));
-
-            Title.send(player, "§f§lThe Blight Awakens", "§7The whispers fade into reality...", TimeableTitle.of(10, 80, 20));
-
-            player.sendMessage("\n \n");
-            player.sendMessage(" §f" + player.getName() + "§7, the §5§lBlight §7has already begun to take root...\n ");
-            player.sendMessage(" §8§oYou claw your way back to consciousness.");
-            player.sendMessage(" §cYour vitality is drained§8§o, your vision clouded...");
-            player.sendMessage(" §8§o...and a §5chilling tome §8§ois bound to your left hand.");
-            player.sendMessage("\n \n");
-
-            player.playSound(player.getLocation(), Sound.ENTITY_ELDER_GUARDIAN_CURSE, 0.4f, 0.5f);
-            player.playSound(player.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 1.0f, 0.5f);
-            player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, 1.0f, 0.5f);
-            player.playSound(player.getLocation(), Sound.AMBIENT_CRIMSON_FOREST_MOOD, 1.5f, 0.7f);
+            new FirstJoinCinematic(BlightedSMP.getInstance(), player).start();
         }
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        FirstJoinCinematic.stopFor(player);
         clearTargetedMobs(player);
 
         BlightedPlayer blighted = BlightedPlayer.get(player);
@@ -60,10 +46,42 @@ public final class PlayerListener implements Listener {
             blighted.saveData();
             BlightedPlayer.removePlayer(player);
         }
-        event.setQuitMessage(" §f" + player.getName() + " §7left the SMP.");
+        event.setQuitMessage("§f" + player.getName() + " §7left the SMP.");
     }
 
     @EventHandler
+    public void onPlayerDamage(EntityDamageEvent event) {
+        if (event.getEntity() instanceof Player player) {
+            if (FirstJoinCinematic.isCinematicActive(player)) {
+                event.setCancelled(true);
+                return;
+            }
+
+            if (!event.isCancelled()) {
+                BlightedPlayer blighted = BlightedPlayer.get(player);
+                if (blighted != null) {
+                    blighted.onDamageTaken();
+                }
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSoulboundDrops(PlayerDeathEvent event) {
+        var player = event.getEntity();
+        try {
+            if (PlayerItemRecovery.retainDrops(event)) {
+                // The vanilla inventory must be cleared before saving the pending items.
+                Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
+                    if (player.isOnline()) player.saveData();
+                });
+            }
+        } catch (IOException failure) {
+            logItemRecoveryFailure(player, "retain death drops", failure);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player deadPlayer = event.getEntity();
 
@@ -110,5 +128,28 @@ public final class PlayerListener implements Listener {
                 mob.setTarget(null);
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTask(BlightedSMP.getInstance(), () -> {
+            if (player.isOnline() && !player.isDead()) restorePendingItems(player);
+        });
+    }
+
+    private void restorePendingItems(Player player) {
+        try {
+            if (new PlayerItemRecovery(player).restorePendingItems()) {
+                player.sendMessage("§eMake room in your inventory and rejoin to recover your remaining items.");
+            }
+        } catch (IOException failure) {
+            logItemRecoveryFailure(player, "restore pending items", failure);
+        }
+    }
+
+    private void logItemRecoveryFailure(Player player, String action, IOException failure) {
+        BlightedSMP.getInstance().getLogger().log(Level.WARNING,
+                "Could not " + action + " for " + player.getUniqueId(), failure);
     }
 }

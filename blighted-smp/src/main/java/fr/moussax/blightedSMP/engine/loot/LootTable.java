@@ -60,15 +60,18 @@ public final class LootTable {
     }
 
     /**
-     * Rolls and executes all selected loot results.
+     * Rolls and spawns all selected loot on the server thread.
      *
-     * @param context loot context
+     * @return whether at least one selected result spawned successfully
      */
-    public void execute(LootContext context) {
-        List<SelectedLoot> selected = roll(context);
-        for (SelectedLoot loot : selected) {
-            loot.result().execute(context, loot.amount());
+    public boolean execute(LootContext context) {
+        var spawned = false;
+        for (var loot : roll(context)) {
+            if (loot.result().execute(context, loot.amount()).isPresent()) {
+                spawned = true;
+            }
         }
+        return spawned;
     }
 
     /**
@@ -89,76 +92,40 @@ public final class LootTable {
         return new Builder();
     }
 
-    /**
-     * Fluent builder for constructing {@link LootTable} instances.
-     */
+    /** Set a selection strategy before building. The table-wide roll chance defaults to 1.0. */
     public static final class Builder {
         private final List<LootEntry> entries = new ArrayList<>();
         private LootCondition globalCondition = LootCondition.alwaysTrue();
         private LootSelectionStrategy selectionStrategy;
         private double rollChance = 1.0;
 
-        /**
-         * Adds a loot entry to the table.
-         *
-         * @param entry entry to add
-         * @return this builder
-         */
         public Builder addEntry(LootEntry entry) {
             entries.add(entry);
             return this;
         }
 
-        /**
-         * Adds multiple loot entries to the table.
-         *
-         * @param entries entries to add
-         * @return this builder
-         */
         public Builder addEntries(LootEntry... entries) {
             Collections.addAll(this.entries, entries);
             return this;
         }
 
-        /**
-         * Adds a list of loot entries to the table.
-         *
-         * @param entries list of entries to add
-         * @return this builder
-         */
         public Builder addEntries(List<LootEntry> entries) {
             this.entries.addAll(entries);
             return this;
         }
 
-        /**
-         * Sets the global condition evaluated before individual entries.
-         *
-         * @param condition global condition
-         * @return this builder
-         */
+        /** The table checks this condition before rolling its chance or evaluating entries. */
         public Builder globalCondition(LootCondition condition) {
             this.globalCondition = condition;
             return this;
         }
 
-        /**
-         * Sets the selection strategy used to choose eligible entries.
-         *
-         * @param strategy selection strategy
-         * @return this builder
-         */
         public Builder selectionStrategy(LootSelectionStrategy strategy) {
             this.selectionStrategy = strategy;
             return this;
         }
 
-        /**
-         * Sets the overall chance of rolling this table (clamped between 0.0 and 1.0).
-         *
-         * @param chance roll probability
-         * @return this builder
-         */
+        /** Sets the table-wide roll chance. Values outside 0.0 through 1.0 are clamped to the nearest bound. */
         public Builder rollChance(double chance) {
             this.rollChance = Math.clamp(chance, 0.0, 1.0);
             return this;
@@ -167,7 +134,6 @@ public final class LootTable {
         /**
          * Constructs the configured {@link LootTable}.
          *
-         * @return new loot table
          * @throws IllegalStateException if selection strategy was not set
          */
         public LootTable build() {

@@ -499,10 +499,8 @@ public final class ActionbarService implements Listener {
     }
 
     /**
-     * Compiles and sends the action bar content packet to an online player.
-     * Skips sending duplicate packets if the content has not changed and has not neared client fade-out.
-     *
-     * @param player target player to render
+     * Renders for an online player on the server thread while their action bar is free of animations.
+     * Unchanged text may be sent again after the minimum packet interval.
      */
     public void renderPlayer(@NonNull Player player) {
         if (!player.isOnline()) return;

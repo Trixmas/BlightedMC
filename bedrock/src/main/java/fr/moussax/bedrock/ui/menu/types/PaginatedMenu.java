@@ -16,10 +16,10 @@ import org.jspecify.annotations.Nullable;
  * Base class for menus with automatic pagination.
  *
  * <p>Items are displayed across pages, with navigation controls rendered in
- * the bottom row. The current page is preserved when the menu is refreshed.</p>
+ * the bottom row. Refresh keeps the current page when it still exists.</p>
  *
  * <p>Supports optional framed layouts via {@link #useStandardFrame()}, parent
- * menu back navigation via {@link #getPreviousMenu()}, and title hooks via
+ * menu back navigation via a {@link #PaginatedMenu(String, int, Menu) supplied parent menu}, and title hooks via
  * {@link #onBuildHeader(Player)}.</p>
  *
  * <p>Subclasses provide the total item count, item contents, and optional
@@ -46,11 +46,7 @@ public abstract class PaginatedMenu extends Menu {
     protected int currentPage = 0;
     protected int totalItems = 0;
 
-    /**
-     * Returns the total number of items stored for the current page rendering.
-     *
-     * @return stored total item count
-     */
+    /** Returns the item count from the latest {@link #initPage(Player)} call. */
     public int getTotalItemsCount() {
         return totalItems;
     }
@@ -273,13 +269,13 @@ public abstract class PaginatedMenu extends Menu {
         }
 
         int totalPages = getTotalPages();
-        int pageNum = getCurrentPageNumber();
+        int pageNumber = getCurrentPageNumber();
 
         if (currentPage > 0) {
-            ItemStack prevItem = new ItemBuilder(Material.ARROW, "§aPrevious Page")
-                    .addLore("§7Page " + (pageNum - 1) + "/" + totalPages)
+            ItemStack previousItem = new ItemBuilder(Material.ARROW, "§aPrevious Page")
+                    .addLore("§7Page " + (pageNumber - 1) + "/" + totalPages)
                     .toItemStack();
-            setItem(backSlot, prevItem, (player, _) -> {
+            setItem(backSlot, previousItem, (player, _) -> {
                 currentPage--;
                 refresh(player);
             }).withPageTurnSound();
@@ -289,7 +285,7 @@ public abstract class PaginatedMenu extends Menu {
 
         if (endIndex < totalItems) {
             ItemStack nextItem = new ItemBuilder(Material.ARROW, "§aNext Page")
-                    .addLore("§7Page " + (pageNum + 1) + "/" + totalPages)
+                    .addLore("§7Page " + (pageNumber + 1) + "/" + totalPages)
                     .toItemStack();
             setItem(nextSlot, nextItem, (player, _) -> {
                 currentPage++;
@@ -322,39 +318,22 @@ public abstract class PaginatedMenu extends Menu {
         });
     }
 
-    /**
-     * Called when a paginated item is clicked with a left-click.
-     *
-     * @param player clicking player
-     * @param index  global item index
-     */
+    /** Handles a left click. The index is zero-based across all pages. */
     protected void onItemLeftClick(@NonNull Player player, int index) {
     }
 
-    /**
-     * Called when a paginated item is clicked with a right-click.
-     *
-     * @param player clicking player
-     * @param index  global item index
-     */
+    /** Handles a right click. The index is zero-based across all pages. */
     protected void onItemRightClick(@NonNull Player player, int index) {
     }
 
-    /**
-     * Called when a paginated item is clicked with a shift-click.
-     *
-     * @param player clicking player
-     * @param index  global item index
-     */
+    /** Handles a shift-click before the left or right click hooks can be considered. */
     protected void onItemShiftClick(@NonNull Player player, int index) {
     }
 
     /**
-     * Called when a paginated item is clicked.
+     * Runs after any click-specific hook for the same item.
      *
-     * @param player    clicking player
-     * @param index     global item index
-     * @param clickType click type
+     * @param index zero-based item index across all pages
      */
     protected void onItemClick(@NonNull Player player, int index, @NonNull ClickType clickType) {
     }

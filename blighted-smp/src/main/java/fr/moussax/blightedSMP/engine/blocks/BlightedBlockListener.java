@@ -4,71 +4,86 @@ import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.blocks.registry.BlockRegistry;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.server.database.PluginDatabase;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.TileState;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.*;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.persistence.PersistentDataType;
+import org.jspecify.annotations.Nullable;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 public final class BlightedBlockListener implements Listener {
     private final BlightedSMP plugin = BlightedSMP.getInstance();
     private final NamespacedKey BLOCK_ID_KEY = new NamespacedKey(plugin, "blighted_block_id");
     private final PluginDatabase database;
+    private final Map<BlockBreakEvent, PreparedBreak> preparedBreaks = new IdentityHashMap<>();
+
+    private record PreparedBreak(@Nullable ItemStack drop) {
+    }
 
     public BlightedBlockListener() {
         this.database = plugin.getDatabase();
     }
 
-    private String getBlockId(Block block) {
+    private @Nullable String getBlockId(Block block) {
         List<MetadataValue> metadata = block.getMetadata("blighted_id");
         for (MetadataValue value : metadata) {
-            if (value.getOwningPlugin() == plugin) return value.asString();
+            if (value.getOwningPlugin() == plugin && matchesMaterial(block, value.asString())) return value.asString();
         }
 
         if (block.getState() instanceof TileState tile) {
             String id = tile.getPersistentDataContainer().get(BLOCK_ID_KEY, PersistentDataType.STRING);
-            if (id != null) {
+            if (id != null && matchesMaterial(block, id)) {
                 cacheMetadata(block, id);
                 return id;
             }
         }
 
         String id = database.getBlockId(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
-        if (id != null) {
-            cacheMetadata(block, id);
-            return id;
-        }
-        return null;
+        if (id == null || !matchesMaterial(block, id)) return null;
+        cacheMetadata(block, id);
+        return id;
     }
 
-    @EventHandler
+    private boolean matchesMaterial(Block block, String id) {
+        var customBlock = BlockRegistry.get(id);
+        return customBlock != null && block.getType() == customBlock.getMaterial();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        ItemStack item = event.getItemInHand();
+        if (!event.canBuild()) return;
+        var customBlock = placedBlock(event);
+        if (customBlock != null) customBlock.onPlace(event);
+    }
 
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) return;
-
-        String id = meta.getPersistentDataContainer().get(BlightedItem.BLIGHTED_ID_KEY, PersistentDataType.STRING);
-        if (id == null) return;
-
-        BlightedBlock customBlock = BlockRegistry.get(id);
-        if (customBlock == null) return;
-
-        Block placed = event.getBlockPlaced();
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onConfirmedBlockPlace(BlockPlaceEvent event) {
+        if (!event.canBuild()) return;
+        var customBlock = placedBlock(event);
+        var placed = event.getBlockPlaced();
+        if (customBlock == null) {
+            var isCustomBlockMaterial = BlockRegistry.getAll().stream()
+                    .anyMatch(registered -> registered.getMaterial() == placed.getType());
+            if (isCustomBlockMaterial && getBlockId(placed) != null) cleanupBlockData(placed);
+            return;
+        }
+        var id = customBlock.getId();
 
         BlockState state = placed.getState();
         if (state instanceof TileState tile) {
@@ -79,7 +94,14 @@ public final class BlightedBlockListener implements Listener {
         database.addBlock(placed.getWorld().getUID(), placed.getX(), placed.getY(), placed.getZ(), id);
 
         cacheMetadata(placed, id);
-        customBlock.onPlace(event);
+    }
+
+    private @Nullable BlightedBlock placedBlock(BlockPlaceEvent event) {
+        var meta = event.getItemInHand().getItemMeta();
+        if (meta == null) return null;
+        var metadata = meta.getPersistentDataContainer();
+        if (!metadata.has(BlightedItem.BLIGHTED_ID_KEY, PersistentDataType.STRING)) return null;
+        return BlockRegistry.get(metadata.get(BlightedItem.BLIGHTED_ID_KEY, PersistentDataType.STRING));
     }
 
     @EventHandler
@@ -96,7 +118,7 @@ public final class BlightedBlockListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Block block = event.getBlock();
         String id = getBlockId(block);
@@ -108,14 +130,18 @@ public final class BlightedBlockListener implements Listener {
         event.setDropItems(false); // Cancel vanilla drops
         event.setExpToDrop(0);
 
-        Location blockLocation = block.getLocation();
+        var drop = customBlock.onBreak(event, customBlock.getBlightedItem().toItemStack());
+        preparedBreaks.put(event, new PreparedBreak(drop));
+    }
 
-        ItemStack drop = customBlock.onBreak(event, customBlock.getBlightedItem().toItemStack());
-        if (drop != null) {
-            block.getWorld().dropItemNaturally(blockLocation, drop);
-        }
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onConfirmedBlockBreak(BlockBreakEvent event) {
+        var prepared = preparedBreaks.remove(event);
+        if (prepared == null || event.isCancelled()) return;
 
+        var block = event.getBlock();
         cleanupBlockData(block);
+        if (prepared.drop() != null) block.getWorld().dropItemNaturally(block.getLocation(), prepared.drop());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -138,32 +164,34 @@ public final class BlightedBlockListener implements Listener {
         }
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (!event.getTo().isAir()) return;
+        var block = event.getBlock();
+        if (getBlockId(block) != null) cleanupBlockData(block);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         handleExplosion(event.blockList(), event.getYield());
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
         handleExplosion(event.blockList(), event.getYield());
     }
 
     private void handleExplosion(List<Block> blocks, float yield) {
-        var iterator = blocks.iterator();
-        Random random = new Random();
-
-        while (iterator.hasNext()) {
-            Block block = iterator.next();
-            String id = getBlockId(block);
-
+        var random = new Random();
+        for (var block : blocks) {
+            var id = getBlockId(block);
             if (id == null) continue;
 
-            BlightedBlock customBlock = BlockRegistry.get(id);
+            var customBlock = BlockRegistry.get(id);
             if (customBlock == null) continue;
 
-            iterator.remove();
-
             cleanupBlockData(block);
+            // Spigot reads the block state again after the explosion event.
             block.setType(Material.AIR);
 
             if (random.nextFloat() <= yield) {

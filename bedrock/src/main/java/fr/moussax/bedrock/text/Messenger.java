@@ -57,7 +57,7 @@ public final class Messenger {
         if (sender instanceof Player player) {
             player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 100f, 0.5f);
         }
-        messages.forEach(message -> sender.sendMessage(" §c" + message));
+        messages.forEach(message -> sender.sendMessage("§c" + message));
     }
 
     /**

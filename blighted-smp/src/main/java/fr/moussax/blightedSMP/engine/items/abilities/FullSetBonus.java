@@ -16,10 +16,14 @@ import java.util.List;
  */
 public interface FullSetBonus {
 
-    /** Activates passive or periodic ability effects for the set bonus. */
+    /**
+     * Activates passive or periodic ability effects for the set bonus.
+     */
     void startAbilityEffect();
 
-    /** Deactivates passive or periodic ability effects for the set bonus. */
+    /**
+     * Deactivates passive or periodic ability effects for the set bonus.
+     */
     void stopAbilityEffect();
 
     /**
@@ -154,7 +158,7 @@ public interface FullSetBonus {
         }
 
         lore.add("");
-        lore.add(" §5" + prefix + ": " + getName());
+        lore.add(" §3" + prefix + ": " + getName());
 
         for (String line : getDescription()) {
             lore.add(" §7" + line);
@@ -162,24 +166,40 @@ public interface FullSetBonus {
         return lore;
     }
 
-    /** Activation trigger mode for set bonuses. */
+    /**
+     * Activation trigger mode for set bonuses.
+     */
     enum SetType {
-        /** Always active while equipped. */
+        /**
+         * Always active while equipped.
+         */
         NORMAL,
-        /** Active only while sneaking. */
+        /**
+         * Active only while sneaking.
+         */
         SNEAK
     }
 
-    /** Display category designation for set bonuses. */
+    /**
+     * Display category designation for set bonuses.
+     */
     @Getter
     enum BonusCategory {
-        /** Full set bonus requiring multiple pieces. */
+        /**
+         * Full set bonus requiring multiple pieces.
+         */
         FULL_SET("Full Set Bonus"),
-        /** Piece bonus granted by a single armor piece. */
+        /**
+         * Piece bonus granted by a single armor piece.
+         */
         PIECE("Piece Bonus"),
-        /** Passive set effect. */
+        /**
+         * Passive set effect.
+         */
         PASSIVE("Passive"),
-        /** Active set ability. */
+        /**
+         * Active set ability.
+         */
         ABILITY("Ability");
 
         private final String label;

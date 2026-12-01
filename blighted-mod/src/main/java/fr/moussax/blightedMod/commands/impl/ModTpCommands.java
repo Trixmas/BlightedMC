@@ -41,8 +41,8 @@ public final class ModTpCommands extends ModerationCommand {
         }
 
         String textMessage = isHere
-                ? " §eTeleported §d" + target.getName() + "§e to you"
-                : " §eTeleported to §d" + target.getName();
+                ? "§eTeleported §d" + target.getName() + "§e to you"
+                : "§eTeleported to §d" + target.getName();
 
         InteractiveMessage.text(textMessage)
                 .hoverAndExecute("§7∙ §3[Info]", "§fClick to view information about §d" + target.getName() + "§f.", "/userinfo " + target.getName())

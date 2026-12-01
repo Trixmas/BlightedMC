@@ -333,11 +333,8 @@ public final class Actionbar {
     }
 
     /**
-     * Triggers an immediate action bar recompilation and packet dispatch for a player.
-     *
-     * <p>Packet diff suppression ensures duplicate packets are skipped if the rendered text is unchanged.</p>
-     *
-     * @param player target player
+     * Call on the server thread to request a render from the initialized service.
+     * See {@link ActionbarService#renderPlayer(Player)} for when it sends a packet.
      */
     public static void update(@NonNull Player player) {
         ActionbarService service = ActionbarService.getInstance();

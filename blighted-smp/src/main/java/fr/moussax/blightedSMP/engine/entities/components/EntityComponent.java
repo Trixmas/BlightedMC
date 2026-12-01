@@ -21,6 +21,11 @@ public interface EntityComponent {
      */
     String getId();
 
+    /** Returns the affix tier, defaulting to 1 for untiered components. */
+    default int getTier() {
+        return 1;
+    }
+
     /**
      * Invoked when this component is initialized and attached to a living entity.
      *
@@ -52,6 +57,13 @@ public interface EntityComponent {
      * @param event damage event details
      */
     default void onDamageTaken(BlightedEntity owner, EntityDamageEvent event) {
+        if (event instanceof EntityDamageByEntityEvent attack) {
+            onDamageTaken(owner, attack);
+        }
+    }
+
+    /** Applies damage absorption after incoming modifiers and deflections have resolved. */
+    default void absorbDamage(BlightedEntity owner, EntityDamageEvent event) {
     }
 
     /**
@@ -70,6 +82,13 @@ public interface EntityComponent {
      * @param event damage-by-entity event details
      */
     default void onDealDamage(BlightedEntity owner, EntityDamageByEntityEvent event) {
+    }
+
+    /**
+     * Observes an uncancelled hit at {@code MONITOR}, after mitigation and before Spigot applies damage.
+     * Treat the event as read-only.
+     */
+    default void afterDealDamage(BlightedEntity owner, EntityDamageEvent event) {
     }
 
     /**

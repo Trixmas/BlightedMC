@@ -1,21 +1,18 @@
 package fr.moussax.blightedSMP.engine.loot.results;
 
+import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import fr.moussax.blightedSMP.engine.loot.LootContext;
 import fr.moussax.blightedSMP.engine.loot.LootResult;
-import fr.moussax.bedrock.text.Formatter;
-import fr.moussax.bedrock.utils.ItemBuilder;
 import org.bukkit.Material;
-import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.Item;
+import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.Damageable;
+import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -24,15 +21,20 @@ import java.util.function.Consumer;
 public final class ItemResult implements LootResult {
 
     private final ItemStack itemStack;
-    private final BiConsumer<ItemBuilder, ThreadLocalRandom> modifier;
+    private final @Nullable Consumer<ItemBuilder> modifier;
+    private final @Nullable DurabilityRange durability;
 
-    private ItemResult(ItemStack itemStack, BiConsumer<ItemBuilder, ThreadLocalRandom> modifier) {
+    private ItemResult(
+            ItemStack itemStack, @Nullable Consumer<ItemBuilder> modifier,
+            @Nullable DurabilityRange durability
+    ) {
         this.itemStack = Objects.requireNonNull(itemStack).clone();
         this.modifier = modifier;
+        this.durability = durability;
     }
 
-    private ItemResult(ItemStack itemStack, Consumer<ItemBuilder> modifier) {
-        this(itemStack, modifier != null ? (builder, _) -> modifier.accept(builder) : null);
+    private ItemResult(ItemStack itemStack, @Nullable Consumer<ItemBuilder> modifier) {
+        this(itemStack, modifier, null);
     }
 
     /**
@@ -45,7 +47,7 @@ public final class ItemResult implements LootResult {
         ItemStack item = Objects.requireNonNull(
                 ItemRegistry.get(itemId), "Item not found in registry: " + itemId
         ).toItemStack();
-        return new ItemResult(item, (Consumer<ItemBuilder>) null);
+        return new ItemResult(item, null);
     }
 
     /**
@@ -55,7 +57,7 @@ public final class ItemResult implements LootResult {
      * @return new item result
      */
     public static ItemResult of(Material material) {
-        return new ItemResult(new ItemStack(material), (Consumer<ItemBuilder>) null);
+        return new ItemResult(new ItemStack(material), null);
     }
 
     /**
@@ -65,7 +67,7 @@ public final class ItemResult implements LootResult {
      * @return new item result
      */
     public static ItemResult of(ItemStack itemStack) {
-        return new ItemResult(itemStack, (Consumer<ItemBuilder>) null);
+        return new ItemResult(itemStack, null);
     }
 
     /**
@@ -105,96 +107,71 @@ public final class ItemResult implements LootResult {
     }
 
     /**
-     * Creates an item result with durability randomized within a percentage range.
+     * Rolls the fraction of durability remaining when this item drops.
+     * Zero yields an item with one durability point left. One yields a fully repaired item.
      *
-     * @param material          material to drop
-     * @param minimumPercentage minimum durability percentage
-     * @param maximumPercentage maximum durability percentage
-     * @return new item result
+     * @throws IllegalArgumentException if the item has no durability or the range falls outside zero through one
      */
-    public static ItemResult randomDurability(Material material, double minimumPercentage, double maximumPercentage) {
-        return new ItemResult(new ItemStack(material), (builder, random) -> {
-            double percentage = minimumPercentage + (maximumPercentage - minimumPercentage) * random.nextDouble();
-            builder.setDurabilityPercent(percentage);
-        });
+    public ItemResult remainingDurability(double minimum, double maximum) {
+        var range = new DurabilityRange(minimum, maximum);
+        if (itemStack.getType().getMaxDurability() == 0 && !hasCustomDurability()) {
+            throw new IllegalArgumentException(itemStack.getType() + " has no durability to roll.");
+        }
+        return new ItemResult(itemStack, modifier, range);
     }
 
-    /**
-     * Creates an item result for an enchanted book selected from an enchantment pool.
-     *
-     * @param enchantmentPool map of candidate enchantments to levels
-     * @return new item result
-     */
-    public static ItemResult randomEnchantedBook(Map<Enchantment, Integer> enchantmentPool) {
-        return new ItemResult(new ItemStack(Material.ENCHANTED_BOOK), (builder, random) -> {
-            List<Map.Entry<Enchantment, Integer>> entries = List.copyOf(enchantmentPool.entrySet());
-            Map.Entry<Enchantment, Integer> selected = entries.get(random.nextInt(entries.size()));
-            builder.enchantedBook().addEnchantment(selected.getKey(), selected.getValue());
-        });
+    private boolean hasCustomDurability() {
+        if (!itemStack.hasItemMeta()) return false;
+        return itemStack.getItemMeta() instanceof Damageable damageable
+                && damageable.hasMaxDamage() && damageable.getMaxDamage() > 0;
     }
 
-    /**
-     * Creates an item result for an enchanted book with a random level within a range.
-     *
-     * @param enchantments list of candidate enchantments
-     * @param minimumLevel minimum level
-     * @param maximumLevel maximum level
-     * @return new item result
-     */
-    public static ItemResult randomEnchantedBook(List<Enchantment> enchantments, int minimumLevel, int maximumLevel) {
-        return new ItemResult(new ItemStack(Material.ENCHANTED_BOOK), (builder, random) -> {
-            Enchantment selected = enchantments.get(random.nextInt(enchantments.size()));
-            int level = random.nextInt(minimumLevel, maximumLevel + 1);
-            builder.enchantedBook().addEnchantment(selected, level);
-        });
+    private record DurabilityRange(double minimum, double maximum) {
+        private DurabilityRange {
+            if (!Double.isFinite(minimum) || !Double.isFinite(maximum)) {
+                throw new IllegalArgumentException("Remaining durability must use finite fractions.");
+            }
+            var isFractionRange = minimum >= 0 && maximum <= 1;
+            if (!isFractionRange || maximum < minimum) {
+                throw new IllegalArgumentException("Remaining durability must form a range from 0 through 1.");
+            }
+        }
+
+        private double roll(ThreadLocalRandom random) {
+            return minimum + (maximum - minimum) * random.nextDouble();
+        }
     }
 
     /**
      * Drops the item at the loot origin, applying amount, velocity, and modifiers.
      *
-     * @param context loot context
-     * @param amount  quantity of items to drop
+     * @return the dropped stack entity, or empty if the spawn failed
      */
     @Override
-    public void execute(LootContext context, int amount) {
-        ItemStack drop;
-
-        if (modifier != null) {
-            ItemBuilder builder = new ItemBuilder(itemStack);
-            modifier.accept(builder, context.random());
-            drop = builder.toItemStack();
-        } else {
-            drop = itemStack.clone();
+    public Optional<Entity> execute(LootContext context, int amount) {
+        if (modifier == null && durability == null) {
+            return dropStack(context, itemStack.clone(), amount);
         }
 
+        var builder = new ItemBuilder(itemStack);
+        if (modifier != null) {
+            modifier.accept(builder);
+        }
+        if (durability != null) {
+            builder.setDurabilityPercent(durability.roll(context.random()));
+        }
+        return dropStack(context, builder.toItemStack(), amount);
+    }
+
+    static Optional<Entity> dropStack(LootContext context, ItemStack drop, int amount) {
         drop.setAmount(amount);
 
-        Item droppedItem = Objects.requireNonNull(context.origin().getWorld())
-                .dropItem(context.origin(), drop);
+        var droppedItem = Objects.requireNonNull(context.origin().getWorld()).dropItem(context.origin(), drop);
+        if (!droppedItem.isValid()) return Optional.empty();
 
         if (context.velocity() != null) {
             droppedItem.setVelocity(context.velocity());
         }
-    }
-
-    /**
-     * Returns a formatted display name for the item, appending quantity if greater than 1.
-     *
-     * @param amount quantity of items
-     * @return formatted display name
-     */
-    @Override
-    public String displayName(int amount) {
-        ItemMeta meta = itemStack.getItemMeta();
-        if (meta != null && meta.hasDisplayName()) {
-            return formatAmount(meta.getDisplayName(), amount);
-        }
-
-        String formattedName = Formatter.formatEnumName(itemStack.getType().name());
-        return formatAmount(formattedName, amount);
-    }
-
-    private String formatAmount(String name, int amount) {
-        return amount > 1 ? name + " §8(x" + amount + ")" : name;
+        return Optional.of(droppedItem);
     }
 }

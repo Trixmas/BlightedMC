@@ -5,11 +5,9 @@ import fr.moussax.blightedSMP.engine.fishing.hooks.CustomFishingHook;
 import fr.moussax.blightedSMP.engine.fishing.hooks.LavaFishingHook;
 import fr.moussax.blightedSMP.engine.fishing.hooks.VoidFishingHook;
 import fr.moussax.blightedSMP.engine.fishing.modifiers.FishingSpeedCalculator;
-import fr.moussax.blightedSMP.engine.fishing.modifiers.FishingSpeedModifier;
 import fr.moussax.blightedSMP.engine.fishing.registry.FishingLootRegistry;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.ItemType;
-import fr.moussax.blightedSMP.engine.items.abilities.FullSetBonus;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.bedrock.text.Messenger;
 import org.bukkit.GameMode;
@@ -89,7 +87,7 @@ public final class FishingListener implements Listener {
                         blightedPlayer,
                         player,
                         lavaRod,
-                        resolveFishingSpeed(blightedPlayer, lavaRod)
+                        FishingSpeedCalculator.calculate(lavaRod)
                 );
             }
             return;
@@ -107,30 +105,10 @@ public final class FishingListener implements Listener {
                         blightedPlayer,
                         player,
                         voidRod,
-                        resolveFishingSpeed(blightedPlayer, voidRod)
+                        FishingSpeedCalculator.calculate(voidRod)
                 );
             }
         }
-    }
-
-    /**
-     * Calculates the Fishing Speed for a cast and triggers feedback from
-     * any active set bonus that contributes to the stat.
-     *
-     * @param blightedPlayer the player's BlightedMC state
-     * @param rod            the fishing rod being used
-     * @return the resolved Fishing Speed
-     */
-    private double resolveFishingSpeed(BlightedPlayer blightedPlayer, ItemStack rod) {
-        if (blightedPlayer != null) {
-            for (FullSetBonus bonus : blightedPlayer.getActiveFullSetBonuses()) {
-                if (bonus instanceof FishingSpeedModifier modifier) {
-                    modifier.onFishingCast(blightedPlayer.getPlayer());
-                }
-            }
-        }
-
-        return FishingSpeedCalculator.calculate(blightedPlayer, rod);
     }
 
     private void handleCustomFishingReel(

@@ -2,13 +2,26 @@ package fr.moussax.blightedSMP.engine.fishing;
 
 import fr.moussax.blightedSMP.engine.fishing.hooks.CustomFishingHook;
 import fr.moussax.blightedSMP.engine.fishing.modifiers.FishingSpeedCalculator;
+import fr.moussax.blightedSMP.engine.loot.LootContext;
+import fr.moussax.blightedSMP.engine.loot.LootResult;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.util.Vector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
+
+import static fr.moussax.blightedSMP.engine.loot.LootCondition.playerAtOrBelowY;
+import static fr.moussax.blightedSMP.engine.loot.results.EntityResult.vanilla;
+import static fr.moussax.blightedSMP.engine.loot.results.ItemResult.of;
+import static org.junit.jupiter.api.Assertions.*;
 
 class FishingTest {
 
@@ -65,20 +78,47 @@ class FishingTest {
     void testFishingLootTableBuilder() {
         FishingLootTable table = FishingLootTable.builder()
                 .entityRollChance(0.25)
-                .entity(org.bukkit.entity.EntityType.ZOMBIE, 10.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GOOD_CATCH)
-                .entity(org.bukkit.entity.EntityType.SKELETON, 5.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GREAT_CATCH, fr.moussax.blightedSMP.engine.loot.LootCondition.alwaysTrue())
-                .entity(org.bukkit.entity.EntityType.SQUID, 8.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.COMMON, "§b§lSPLASH!")
-                .entity(org.bukkit.entity.EntityType.TROPICAL_FISH, 4.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GOOD_CATCH, "§d§lCOLORFUL!", true, fr.moussax.blightedSMP.engine.loot.LootCondition.alwaysTrue())
-                .entity(org.bukkit.entity.EntityType.SILVERFISH, entity -> {}, 2.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GREAT_CATCH)
-                .item(org.bukkit.Material.COD, 50.0)
-                .item(org.bukkit.Material.SALMON, 2, 30.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GOOD_CATCH)
-                .item(org.bukkit.Material.PUFFERFISH, 1, 3, 10.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GREAT_CATCH)
-                .gems(5, 50.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GOOD_CATCH)
-                .gems(10, 20, 25.0, fr.moussax.blightedSMP.engine.loot.decorators.FishingCatchQuality.GREAT_CATCH)
-                .damagedItem(org.bukkit.Material.FISHING_ROD, 0.2, 0.8, 15.0)
+                .entity(EntityType.ZOMBIE, 10.0)
+                .entity(vanilla(EntityType.SKELETON).when(playerAtOrBelowY(0)), 5.0)
+                .entity(EntityType.SQUID, 8.0)
+                .entity(EntityType.TROPICAL_FISH, 4.0)
+                .entity(EntityType.SILVERFISH, entity -> {
+                }, 2.0)
+                .item(Material.COD, 50.0)
+                .item(Material.SALMON, 2, 30.0)
+                .item(Material.PUFFERFISH, 1, 3, 10.0)
+                .blight(5, 50.0)
+                .blight(10, 20, 25.0)
+                .item(of(Material.FISHING_ROD).when(playerAtOrBelowY(0)), 15.0)
                 .build();
 
-        org.junit.jupiter.api.Assertions.assertNotNull(table, "Constructed FishingLootTable must not be null");
+        assertNotNull(table, "Constructed FishingLootTable must not be null");
         assertEquals(0.25, table.getEntityRollChance(), 1e-6);
+    }
+
+    @Test
+    void fallsBackToAnItemWhenTheCreatureIsIneligible() {
+        var spawnedCatch = Entity.class.cast(Proxy.newProxyInstance(
+                Entity.class.getClassLoader(),
+                new Class<?>[]{Entity.class},
+                (_, method, _) -> fail("Unexpected call to " + method.getName())
+        ));
+        var deliveredAmounts = new ArrayList<Integer>();
+        LootResult item = (_, amount) -> {
+            deliveredAmounts.add(amount);
+            return Optional.of(spawnedCatch);
+        };
+        LootResult creature = (_, _) -> fail("An ineligible creature must not spawn");
+        var table = FishingLootTable.builder()
+                .entityRollChance(1)
+                .entity(creature.when(playerAtOrBelowY(0)), 1)
+                .item(item.when(context -> context.origin().getY() == 10).amountRange(2, 2), 1)
+                .build();
+        var context = new LootContext(
+                null, null, null, new Location(null, 0, 10, 0), ThreadLocalRandom.current(), new Vector()
+        );
+
+        assertTrue(table.roll(context, 0, 0));
+        assertEquals(List.of(2), deliveredAmounts);
     }
 }

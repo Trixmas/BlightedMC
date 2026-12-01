@@ -2,400 +2,454 @@ package fr.moussax.blightedSMP.engine.entities.attachment;
 
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
-import fr.moussax.blightedSMP.engine.entities.EntityManager;
 import fr.moussax.blightedSMP.engine.entities.equipment.EntityEquipmentHolder;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
-import org.bukkit.entity.*;
-import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collections;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.*;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
- * Manages multipart and visual attachments bound to a parent {@link BlightedEntity}.
- *
- * <p>Handles local 3D offset calculations, relative yaw/pitch rotation tracking,
- * persistent data tagging, and lifecycle cleanup.</p>
+ * Owns a creature's runtime attachment bindings, saved placement, and follow task on the server thread.
  */
-public final class EntityAttachmentManager {
-
-    public static final NamespacedKey ATTACHMENT_OWNER_KEY =
+public final class EntityAttachmentManager implements EntityAttachments {
+    private static final NamespacedKey ATTACHMENT_OWNER_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_owner");
-    public static final NamespacedKey ATTACHMENT_ROLE_KEY =
+    private static final NamespacedKey ATTACHMENT_ROLE_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_role");
-    public static final NamespacedKey ATTACHMENT_OFFSET_X_KEY =
+    private static final NamespacedKey ATTACHMENT_OFFSET_X_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_offset_x");
-    public static final NamespacedKey ATTACHMENT_OFFSET_Y_KEY =
+    private static final NamespacedKey ATTACHMENT_OFFSET_Y_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_offset_y");
-    public static final NamespacedKey ATTACHMENT_OFFSET_Z_KEY =
+    private static final NamespacedKey ATTACHMENT_OFFSET_Z_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_offset_z");
-    public static final NamespacedKey ATTACHMENT_SYNC_YAW_KEY =
+    private static final NamespacedKey ATTACHMENT_SYNC_YAW_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_sync_yaw");
-    public static final NamespacedKey ATTACHMENT_SYNC_PITCH_KEY =
+    private static final NamespacedKey ATTACHMENT_SYNC_PITCH_KEY =
             new NamespacedKey(BlightedSMP.getInstance(), "blighted_attachment_sync_pitch");
+    private static final Pattern SAVED_OWNER_ID_PATTERN =
+            Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
+
+    private static final Map<UUID, Binding> BINDINGS_BY_ID = new HashMap<>();
+    private static final double POSITION_TOLERANCE_BLOCKS = 0.001;
+    private static final float ROTATION_TOLERANCE_DEGREES = 0.1f;
 
     private final BlightedEntity owner;
-    private final Set<EntityAttachment> attachments = new CopyOnWriteArraySet<>();
+    private final Map<UUID, Binding> attachments = new LinkedHashMap<>();
+    private final Set<UUID> rejectedAttachmentIds = new HashSet<>();
+    private @Nullable List<Binding> snapshot = List.of();
+    private @Nullable BukkitTask syncTask;
 
     public EntityAttachmentManager(@NonNull BlightedEntity owner) {
-        this.owner = Objects.requireNonNull(owner, "owner cannot be null");
+        this.owner = Objects.requireNonNull(owner, "owner");
     }
 
-    /**
-     * Attaches a non-interactive {@link ItemDisplay} entity with local 3D translation offset.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created ItemDisplay attachment, or null if entity is not alive
-     */
-    @Nullable
-    public ItemDisplay attachItemDisplay(@Nullable Vector offset, @Nullable Consumer<ItemDisplay> configurator) {
-        LivingEntity live = owner.getEntity();
-        if (live == null || !live.isValid() || live.isDead()) {
-            return null;
+    @Override
+    public void mountDisplay(Display display) {
+        var live = requireLiveOwner();
+        registerAttachment(live, display, AttachmentRole.VISUAL, AttachmentPlacement.ORIGIN);
+        if (!live.equals(display.getVehicle())) {
+            live.addPassenger(display);
         }
-
-        Vector localOffset = offset != null ? offset : new Vector(0, 0, 0);
-        Location spawnLoc = live.getLocation().clone().add(localOffset);
-        ItemDisplay display = live.getWorld().spawn(spawnLoc, ItemDisplay.class, itemDisplay -> {
-            if (configurator != null) {
-                configurator.accept(itemDisplay);
-            }
-        });
-        addAttachment(display, AttachmentRole.VISUAL, localOffset, true, false);
-        return display;
     }
 
-    /**
-     * Attaches a non-interactive {@link BlockDisplay} entity with local 3D translation offset.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created BlockDisplay attachment, or null if entity is not alive
-     */
-    @Nullable
-    public BlockDisplay attachBlockDisplay(@Nullable Vector offset, @Nullable Consumer<BlockDisplay> configurator) {
-        LivingEntity live = owner.getEntity();
-        if (live == null || !live.isValid() || live.isDead()) {
-            return null;
-        }
-
-        Vector localOffset = offset != null ? offset : new Vector(0, 0, 0);
-        Location spawnLoc = live.getLocation().clone().add(localOffset);
-        BlockDisplay display = live.getWorld().spawn(spawnLoc, BlockDisplay.class, blockDisplay -> {
-            if (configurator != null) {
-                configurator.accept(blockDisplay);
-            }
-        });
-        addAttachment(display, AttachmentRole.VISUAL, localOffset, true, false);
-        return display;
-    }
-
-    /**
-     * Attaches a multipart hittable {@link Interaction} hitbox entity.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param width        hitbox width
-     * @param height       hitbox height
-     * @param configurator optional configuration consumer
-     * @return the created Interaction attachment, or null if entity is not alive
-     */
-    @Nullable
-    public Interaction attachHitbox(
-            @Nullable Vector offset,
-            float width,
-            float height,
-            @Nullable Consumer<Interaction> configurator
+    @Override
+    public <Type extends Display> Optional<Type> spawnDisplay(
+            Class<Type> type, AttachmentPlacement placement, @Nullable Consumer<? super Type> appearance
     ) {
-        LivingEntity live = owner.getEntity();
-        if (live == null || !live.isValid() || live.isDead()) {
-            return null;
-        }
-
-        Vector localOffset = offset != null ? offset : new Vector(0, 0, 0);
-        Location spawnLocation = live.getLocation().clone().add(localOffset);
-        Interaction interaction = live.getWorld().spawn(spawnLocation, Interaction.class, hitbox -> {
-            hitbox.setInteractionWidth(width);
-            hitbox.setInteractionHeight(height);
-            if (configurator != null) {
-                configurator.accept(hitbox);
-            }
-        });
-        addAttachment(interaction, AttachmentRole.HITBOX, localOffset, true, false);
-        return interaction;
-    }
-
-    /**
-     * Attaches an entity using {@link AttachmentRole#SUBORDINATE}.
-     *
-     * @param attachmentEntity entity to attach
-     */
-    public void addAttachment(@Nullable Entity attachmentEntity) {
-        addAttachment(attachmentEntity, AttachmentRole.SUBORDINATE, new Vector(0, 0, 0), true, false);
-    }
-
-    /**
-     * Attaches an entity with the given role.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     */
-    public void addAttachment(@Nullable Entity attachmentEntity, @NonNull AttachmentRole role) {
-        addAttachment(attachmentEntity, role, new Vector(0, 0, 0), true, false);
-    }
-
-    /**
-     * Attaches an entity with the given role and local offset.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     */
-    public void addAttachment(@Nullable Entity attachmentEntity, @NonNull AttachmentRole role, @Nullable Vector offset) {
-        addAttachment(attachmentEntity, role, offset, true, false);
-    }
-
-    /**
-     * Attaches an entity with full offset and rotation synchronization configuration.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     * @param syncYaw          whether horizontal rotation follows base yaw
-     * @param syncPitch        whether vertical rotation follows base pitch
-     */
-    public void addAttachment(
-            @Nullable Entity attachmentEntity,
-            @NonNull AttachmentRole role,
-            @Nullable Vector offset,
-            boolean syncYaw,
-            boolean syncPitch
-    ) {
-        if (attachmentEntity == null) {
-            return;
-        }
-
-        Vector vector = offset != null ? offset : new Vector(0, 0, 0);
-        attachments.add(new EntityAttachment(attachmentEntity, role, vector, syncYaw, syncPitch));
-        EntityManager.registerAttachment(attachmentEntity, owner);
-
-        LivingEntity live = owner.getEntity();
-        if (live != null) {
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_OWNER_KEY, PersistentDataType.STRING, live.getUniqueId().toString());
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_ROLE_KEY, PersistentDataType.STRING, role.name());
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE, vector.getX());
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE, vector.getY());
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE, vector.getZ());
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE, (byte) (syncYaw ? 1 : 0));
-            attachmentEntity.getPersistentDataContainer().set(
-                    ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE, (byte) (syncPitch ? 1 : 0));
-        }
-
-        if (attachmentEntity instanceof Display display) {
+        return spawnAttachment(type, AttachmentRole.VISUAL, placement, display -> {
             display.setTeleportDuration(1);
             display.setInterpolationDuration(1);
+            if (appearance != null) {
+                appearance.accept(display);
+            }
+        });
+    }
+
+    @Override
+    public Optional<Interaction> spawnHitbox(
+            AttachmentPlacement placement, HitboxSize size, @Nullable Consumer<? super Interaction> configurator
+    ) {
+        return spawnAttachment(Interaction.class, AttachmentRole.HITBOX, placement, hitbox -> {
+            hitbox.setInteractionWidth(size.width());
+            hitbox.setInteractionHeight(size.height());
+            if (configurator != null) {
+                configurator.accept(hitbox);
+                HitboxSize.validate(hitbox.getInteractionWidth(), hitbox.getInteractionHeight());
+            }
+        });
+    }
+
+    @Override
+    public void addSubordinate(LivingEntity subordinate) {
+        var live = requireLiveOwner();
+        if (live.equals(subordinate)) {
+            throw new IllegalArgumentException("An entity cannot be its own subordinate.");
+        }
+        if (subordinate instanceof Player) {
+            throw new IllegalArgumentException("Players cannot be removed as subordinates during owner cleanup.");
+        }
+        if (!isActive(subordinate)) {
+            throw new IllegalArgumentException("Spawn the subordinate before registering it.");
+        }
+        registerAttachment(live, subordinate, AttachmentRole.SUBORDINATE, AttachmentPlacement.ORIGIN);
+    }
+
+    @Override
+    public boolean hasSubordinates() {
+        for (var binding : attachments.values()) {
+            if (binding.role == AttachmentRole.SUBORDINATE && binding.entity.isValid()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void removeSubordinates() {
+        for (var binding : attachmentSnapshot()) {
+            if (binding.role == AttachmentRole.SUBORDINATE) {
+                removeAttachment(binding);
+            }
+        }
+    }
+
+    private <Type extends Entity> Optional<Type> spawnAttachment(
+            Class<Type> type, AttachmentRole role, AttachmentPlacement placement, Consumer<Type> configurator
+    ) {
+        var live = owner.getEntity();
+        if (!isActive(live)) return Optional.empty();
+
+        var origin = live.getLocation();
+        var destination = new AttachmentPlacement.Anchor(origin).resolve(placement, origin, origin.clone());
+        var attachment = live.getWorld().spawn(destination, type, spawned -> {
+            // Spigot's display and interaction factories use only the spawn position.
+            spawned.setRotation(destination.getYaw(), destination.getPitch());
+            configurator.accept(spawned);
+        });
+        if (!isActive(attachment)) {
+            if (attachment.isInWorld() && !attachment.isDead()) {
+                attachment.remove();
+            }
+            return Optional.empty();
         }
 
-        if (attachmentEntity instanceof LivingEntity living) {
-            EntityEquipment equipment = living.getEquipment();
+        // Spawn callbacks can remove or rebind the owner before registration.
+        if (owner.getEntity() != live || !isActive(live)) {
+            attachment.remove();
+            return Optional.empty();
+        }
+        registerAttachment(live, attachment, role, placement);
+        return Optional.of(attachment);
+    }
+
+    private LivingEntity requireLiveOwner() {
+        var live = owner.getEntity();
+        if (!isActive(live)) {
+            throw new IllegalStateException("Spawn or rehydrate the owner before adding an attachment.");
+        }
+        return live;
+    }
+
+    private void registerAttachment(LivingEntity live, Entity attachment, AttachmentRole role, AttachmentPlacement placement) {
+        if (attachment instanceof Mob mob) {
+            var equipment = mob.getEquipment();
             if (equipment != null) {
                 EntityEquipmentHolder.zeroEquipmentDropChances(equipment);
             }
         }
-        attachmentEntity.addScoreboardTag(BlightedEntity.FAST_PASS_TAG);
+
+        var metadata = attachment.getPersistentDataContainer();
+        metadata.set(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING, live.getUniqueId().toString());
+        metadata.set(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING, role.name());
+        metadata.set(ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE, placement.xOffset());
+        metadata.set(ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE, placement.yOffset());
+        metadata.set(ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE, placement.zOffset());
+        metadata.set(ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE, (byte) (placement.facing().followsYaw() ? 1 : 0));
+        metadata.set(ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE, (byte) (placement.facing().followsPitch() ? 1 : 0));
+
+        attachment.addScoreboardTag(BlightedEntity.FAST_PASS_TAG);
+        bind(attachment, role, placement);
     }
 
-    /**
-     * Synchronizes all registered attachments to their relative world position based on base location and facing yaw.
-     */
-    public void syncAttachments() {
-        LivingEntity live = owner.getEntity();
-        if (live == null || !live.isValid() || live.isDead() || attachments.isEmpty()) {
-            return;
+    private void bind(Entity attachment, AttachmentRole role, AttachmentPlacement placement) {
+        var id = attachment.getUniqueId();
+        rejectedAttachmentIds.remove(id);
+        var previous = BINDINGS_BY_ID.get(id);
+        if (previous != null) {
+            if (previous.manager != this) {
+                previous.manager.unbind(previous);
+            } else if (previous.entity == attachment && previous.role == role && previous.placement.equals(placement)) {
+                resumeSynchronization();
+                return;
+            }
         }
-
-        Location baseLocation = live.getLocation();
-        double radians = Math.toRadians(baseLocation.getYaw());
-        double cos = Math.cos(radians);
-        double sin = Math.sin(radians);
-
-        for (EntityAttachment attachment : attachments) {
-            Entity attachedEntity = attachment.entity();
-            if (attachedEntity == null || !attachedEntity.isValid() || attachedEntity.isDead()) {
-                attachments.remove(attachment);
-                if (attachedEntity != null) {
-                    EntityManager.unregisterAttachment(attachedEntity);
-                }
-                continue;
-            }
-
-            if (attachment.role() == AttachmentRole.SUBORDINATE) {
-                continue;
-            }
-
-            if (live.getPassengers().contains(attachedEntity)) {
-                continue;
-            }
-
-            Vector offset = attachment.localOffset();
-            double xPrime = baseLocation.getX() + (offset.getX() * cos - offset.getZ() * sin);
-            double zPrime = baseLocation.getZ() + (offset.getX() * sin + offset.getZ() * cos);
-            double yPrime = baseLocation.getY() + offset.getY();
-
-            Location currentLocation = attachedEntity.getLocation();
-            float targetYaw = attachment.syncYaw() ? baseLocation.getYaw() : currentLocation.getYaw();
-            float targetPitch = attachment.syncPitch() ? baseLocation.getPitch() : currentLocation.getPitch();
-
-            if (currentLocation.getWorld() == baseLocation.getWorld()
-                    && Math.abs(currentLocation.getX() - xPrime) < 0.001
-                    && Math.abs(currentLocation.getY() - yPrime) < 0.001
-                    && Math.abs(currentLocation.getZ() - zPrime) < 0.001
-                    && Math.abs(currentLocation.getYaw() - targetYaw) < 0.1f
-                    && Math.abs(currentLocation.getPitch() - targetPitch) < 0.1f) {
-                continue;
-            }
-
-            Location targetLocation = new Location(baseLocation.getWorld(), xPrime, yPrime, zPrime, targetYaw, targetPitch);
-            attachedEntity.teleport(targetLocation);
-        }
+        var binding = new Binding(this, attachment, role, placement);
+        attachments.put(id, binding);
+        BINDINGS_BY_ID.put(id, binding);
+        snapshot = null;
+        resumeSynchronization();
     }
 
-    /**
-     * Removes and destroys all attached entities.
-     */
-    public void killAllAttachments() {
+    private void unbind(Binding binding) {
+        var id = binding.entity.getUniqueId();
+        if (!attachments.remove(id, binding)) return;
+
+        BINDINGS_BY_ID.remove(id, binding);
+        snapshot = null;
         if (attachments.isEmpty()) {
+            stopSynchronization();
+        }
+    }
+
+    /**
+     * Finds the owner and role of this attachment instance.
+     *
+     * @return the binding, or empty if this instance is untracked
+     */
+    public static Optional<Binding> findBinding(Entity attachment) {
+        var binding = BINDINGS_BY_ID.get(attachment.getUniqueId());
+        return binding != null && binding.entity == attachment ? Optional.of(binding) : Optional.empty();
+    }
+
+    /**
+     * Forgets this instance without removing it from the world.
+     * @return whether this instance was tracked
+     */
+    public static boolean forgetAttachment(Entity attachment) {
+        var binding = findBinding(attachment).orElse(null);
+        if (binding == null) return false;
+
+        binding.manager.unbind(binding);
+        return true;
+    }
+
+    /**
+     * The owner and role of a live attachment, indexed by its entity UUID.
+     */
+    public static final class Binding {
+        private final EntityAttachmentManager manager;
+        private final Entity entity;
+        private final AttachmentRole role;
+        private final AttachmentPlacement placement;
+
+        private Binding(EntityAttachmentManager manager, Entity entity, AttachmentRole role, AttachmentPlacement placement) {
+            this.manager = manager;
+            this.entity = entity;
+            this.role = role;
+            this.placement = placement;
+        }
+
+        /**
+         * Returns the creature that owns this binding.
+         */
+        public BlightedEntity owner() {
+            return manager.owner;
+        }
+
+        /**
+         * Reports whether hits on this attachment should be forwarded to the owner.
+         */
+        public boolean isHitbox() {
+            return role == AttachmentRole.HITBOX;
+        }
+    }
+
+    /**
+     * Starts following once the owner is live and has an attachment. Safe to call repeatedly.
+     */
+    public void resumeSynchronization() {
+        if (syncTask == null && !attachments.isEmpty() && isActive(owner.getEntity())) {
+            syncTask = Bukkit.getScheduler().runTaskTimer(BlightedSMP.getInstance(), this::syncAttachments, 1L, 1L);
+        }
+    }
+
+    private void stopSynchronization() {
+        if (syncTask == null) return;
+
+        syncTask.cancel();
+        syncTask = null;
+    }
+
+    private void syncAttachments() {
+        var live = owner.getEntity();
+        if (!isActive(live)) {
+            stopSynchronization();
             return;
         }
 
-        for (EntityAttachment attachment : attachments) {
-            Entity attachmentEntity = attachment.entity();
-            if (attachmentEntity == null) {
+        AttachmentPlacement.Anchor anchor = null;
+        Location destination = null;
+        for (var binding : attachmentSnapshot()) {
+            var attachment = binding.entity;
+            if (attachments.get(attachment.getUniqueId()) != binding) continue;
+            if (!isActive(attachment)) {
+                unbind(binding);
                 continue;
             }
+            if (binding.role == AttachmentRole.SUBORDINATE || live.equals(attachment.getVehicle())) continue;
 
-            EntityManager.unregisterAttachment(attachmentEntity);
-            attachmentEntity.remove();
+            if (anchor == null) {
+                var origin = live.getLocation();
+                anchor = new AttachmentPlacement.Anchor(origin);
+                destination = origin.clone();
+            }
+            var current = attachment.getLocation();
+            var target = anchor.resolve(binding.placement, current, destination);
+            if (shouldTeleport(current, target)) {
+                attachment.teleport(target.clone());
+            }
         }
-        attachments.clear();
+    }
+
+    private static boolean shouldTeleport(Location current, Location target) {
+        return current.getWorld() != target.getWorld()
+                || Math.abs(current.getX() - target.getX()) >= POSITION_TOLERANCE_BLOCKS
+                || Math.abs(current.getY() - target.getY()) >= POSITION_TOLERANCE_BLOCKS
+                || Math.abs(current.getZ() - target.getZ()) >= POSITION_TOLERANCE_BLOCKS
+                || Math.abs(current.getYaw() - target.getYaw()) >= ROTATION_TOLERANCE_DEGREES
+                || Math.abs(current.getPitch() - target.getPitch()) >= ROTATION_TOLERANCE_DEGREES;
+    }
+
+    private static boolean isActive(@Nullable Entity entity) {
+        return entity != null && entity.isValid() && !entity.isDead();
+    }
+
+    private List<Binding> attachmentSnapshot() {
+        // Teleport and removal can invoke listeners that change bindings on the same thread.
+        if (snapshot == null) {
+            snapshot = List.copyOf(attachments.values());
+        }
+        return snapshot;
     }
 
     /**
-     * Removes and destroys attached entities matching the specified role.
-     *
-     * @param role attachment role to remove
+     * Removes tracked attachments and loaded rejected attachments still marked for this owner.
+     * Safe to call repeatedly.
      */
-    public void killAttachments(@Nullable AttachmentRole role) {
-        if (attachments.isEmpty() || role == null) {
+    public void removeAll() {
+        for (var binding : attachmentSnapshot()) {
+            removeAttachment(binding);
+        }
+        removeRejectedAttachments();
+    }
+
+    private void removeRejectedAttachments() {
+        var live = owner.getEntity();
+        if (live == null || rejectedAttachmentIds.isEmpty()) return;
+
+        var ownerId = live.getUniqueId();
+        var rejected = List.copyOf(rejectedAttachmentIds);
+        rejectedAttachmentIds.clear();
+        for (var id : rejected) {
+            var attachment = Bukkit.getEntity(id);
+            if (attachment == null || attachment instanceof Player) continue;
+
+            // A rejected entity may have been claimed by another owner since it was loaded.
+            if (savedOwnerId(attachment).filter(ownerId::equals).isPresent()) {
+                attachment.remove();
+            }
+        }
+    }
+
+    private void removeAttachment(Binding binding) {
+        if (attachments.get(binding.entity.getUniqueId()) != binding) return;
+
+        unbind(binding);
+        binding.entity.remove();
+    }
+
+    @Override
+    public void playPartHurtAnimations(Entity hitEntity) {
+        for (var binding : attachmentSnapshot()) {
+            if (binding.role == AttachmentRole.SUBORDINATE || !(binding.entity instanceof LivingEntity living))
+                continue;
+            if (living.equals(hitEntity) || attachments.get(living.getUniqueId()) != binding) continue;
+
+            living.playHurtAnimation(0.0f);
+            living.setVelocity(new Vector());
+        }
+    }
+
+    /**
+     * Checks for a saved owner marker, including when its value is malformed.
+     */
+    public static boolean hasSavedOwner(Entity entity) {
+        return entity.getPersistentDataContainer().has(ATTACHMENT_OWNER_KEY);
+    }
+
+    /**
+     * Reads the saved owner identifier.
+     *
+     * @return the owner identifier, or empty if the marker is missing or malformed
+     */
+    public static Optional<UUID> savedOwnerId(Entity entity) {
+        var metadata = entity.getPersistentDataContainer();
+        if (!metadata.has(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING)) return Optional.empty();
+
+        var encoded = metadata.get(ATTACHMENT_OWNER_KEY, PersistentDataType.STRING);
+        if (encoded == null || !SAVED_OWNER_ID_PATTERN.matcher(encoded).matches()) return Optional.empty();
+
+        return Optional.of(UUID.fromString(encoded));
+    }
+
+    /**
+     * Restores an attachment's saved role and placement for this owner.
+     * Entities with invalid metadata stay unbound until owner cleanup.
+     */
+    public void restoreSavedAttachment(Entity attachment) {
+        var metadata = attachment.getPersistentDataContainer();
+        var savedName = metadata.has(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING)
+                ? metadata.get(ATTACHMENT_ROLE_KEY, PersistentDataType.STRING) : null;
+        var role = AttachmentRole.fromSavedName(savedName).orElse(null);
+        var placement = role == null ? null : readSavedPlacement(metadata);
+        if (role == null || placement == null) {
+            var id = attachment.getUniqueId();
+            var previous = BINDINGS_BY_ID.get(id);
+            if (previous != null) previous.manager.unbind(previous);
+            rejectedAttachmentIds.add(id);
             return;
         }
-
-        attachments.removeIf(attachment -> {
-            if (attachment.role() != role) {
-                return false;
-            }
-            Entity attachmentEntity = attachment.entity();
-            if (attachmentEntity != null) {
-                EntityManager.unregisterAttachment(attachmentEntity);
-                attachmentEntity.remove();
-            }
-            return true;
-        });
+        bind(attachment, role, placement);
     }
 
-    /**
-     * Checks whether a living body attachment is currently present.
-     *
-     * @return {@code true} if a living body attachment exists
-     */
-    public boolean hasLivingBodyAttachment() {
-        for (EntityAttachment attachment : attachments) {
-            if (attachment.entity() instanceof LivingEntity living && !living.isDead()) {
-                return true;
-            }
-        }
-        return false;
+    private static @Nullable AttachmentPlacement readSavedPlacement(PersistentDataContainer metadata) {
+        var hasValidOffsetTypes = canReadSavedValue(metadata, ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE)
+                && canReadSavedValue(metadata, ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE)
+                && canReadSavedValue(metadata, ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE);
+        var hasValidFacingTypes = canReadSavedValue(metadata, ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE)
+                && canReadSavedValue(metadata, ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE);
+        if (!hasValidOffsetTypes || !hasValidFacingTypes) return null;
+
+        var xOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_X_KEY, PersistentDataType.DOUBLE, 0.0);
+        var yOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Y_KEY, PersistentDataType.DOUBLE, 0.0);
+        var zOffset = metadata.getOrDefault(ATTACHMENT_OFFSET_Z_KEY, PersistentDataType.DOUBLE, 0.0);
+        var hasFiniteOffsets = Double.isFinite(xOffset) && Double.isFinite(yOffset) && Double.isFinite(zOffset);
+        if (!hasFiniteOffsets) return null;
+
+        var syncYaw = metadata.getOrDefault(ATTACHMENT_SYNC_YAW_KEY, PersistentDataType.BYTE, (byte) 1) == 1;
+        var syncPitch = metadata.getOrDefault(ATTACHMENT_SYNC_PITCH_KEY, PersistentDataType.BYTE, (byte) 0) == 1;
+        return new AttachmentPlacement(xOffset, yOffset, zOffset,
+                AttachmentPlacement.Facing.fromSavedFlags(syncYaw, syncPitch));
     }
 
-    /**
-     * Checks whether subordinate attachments are present.
-     *
-     * @return {@code true} if subordinate attachments exist
-     */
-    public boolean hasSubordinateAttachments() {
-        for (EntityAttachment attachment : attachments) {
-            if (attachment.role() == AttachmentRole.SUBORDINATE && attachment.entity().isValid()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private long lastDamageTick = -1;
-    private java.util.UUID lastDamagerUuid = null;
-
-    /**
-     * Prevents multi-hitbox attachments from applying double damage from the same attack in the same tick.
-     *
-     * @param damager attacking entity
-     * @return {@code true} if damage should be blocked
-     */
-    public boolean shouldBlockSameTickDamage(@Nullable Entity damager) {
-        if (damager == null) {
-            return false;
-        }
-        LivingEntity live = owner.getEntity();
-        long currentTick = live != null
-                ? live.getWorld().getGameTime()
-                : System.currentTimeMillis();
-        java.util.UUID damagerUuid = damager.getUniqueId();
-
-        if (currentTick == lastDamageTick && java.util.Objects.equals(damagerUuid, lastDamagerUuid)) {
-            return true;
-        }
-
-        lastDamageTick = currentTick;
-        lastDamagerUuid = damagerUuid;
-        return false;
-    }
-
-    /**
-     * Returns an unmodifiable snapshot view of all registered attachments.
-     *
-     * @return registered attachments
-     */
-    public Set<EntityAttachment> getAttachments() {
-        return Collections.unmodifiableSet(attachments);
-    }
-
-    /**
-     * Re-registers an attachment discovered during chunk rehydration.
-     *
-     * @param attachment rehydrated entity attachment
-     */
-    public void registerRehydratedAttachment(@NonNull EntityAttachment attachment) {
-        if (attachment.entity() != null) {
-            attachments.removeIf(existingAttachment -> existingAttachment.entity() != null
-                    && existingAttachment.entity().getUniqueId().equals(attachment.entity().getUniqueId()));
-        }
-        attachments.add(attachment);
-    }
-
-    public void clear() {
-        attachments.clear();
+    private static boolean canReadSavedValue(
+            PersistentDataContainer metadata, NamespacedKey key, PersistentDataType<?, ?> type
+    ) {
+        return !metadata.has(key) || metadata.has(key, type);
     }
 }

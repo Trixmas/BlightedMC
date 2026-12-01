@@ -1,11 +1,10 @@
 package fr.moussax.blightedSMP.engine.entities;
 
+import fr.moussax.bedrock.ui.bossbar.Bossbar;
+import fr.moussax.bedrock.ui.bossbar.BossbarSection;
 import fr.moussax.blightedSMP.BlightedSMP;
-import fr.moussax.blightedSMP.engine.entities.attachment.AttachmentRole;
-import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachment;
 import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachmentManager;
-import fr.moussax.blightedSMP.engine.entities.boss.BossBarBuilder;
-import fr.moussax.blightedSMP.engine.entities.boss.EntityBossBarController;
+import fr.moussax.blightedSMP.engine.entities.attachment.EntityAttachments;
 import fr.moussax.blightedSMP.engine.entities.components.EntityComponent;
 import fr.moussax.blightedSMP.engine.entities.components.EntityComponentManager;
 import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
@@ -32,20 +31,17 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Biome;
 import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.entity.*;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.util.Vector;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Collection;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
@@ -63,8 +59,7 @@ public abstract class BlightedEntity {
     public static final NamespacedKey ENTITY_ID_KEY = new NamespacedKey(BlightedSMP.getInstance(), "blighted_entity_id");
     public static final String FAST_PASS_TAG = "blighted_opt";
 
-    @Getter
-    protected EntityAttachmentManager attachmentManager = new EntityAttachmentManager(this);
+    private final EntityAttachmentManager attachmentManager = new EntityAttachmentManager(this);
     @Getter
     protected EntityEquipmentHolder equipmentHolder = new EntityEquipmentHolder();
     @Getter
@@ -75,10 +70,20 @@ public abstract class BlightedEntity {
     protected EntityPhaseManager phaseManager = new EntityPhaseManager(this, this::onPhaseTransition);
     @Getter
     protected EntityAttributeManager attributes = new EntityAttributeManager();
-    @Nullable
-    protected EntityBossBarController bossBarController;
     @Getter
-    private EntityDefenses defenses = EntityDefenses.fromClass(getClass());
+    protected BarColor bossBarColor = BarColor.RED;
+    @Getter
+    protected BarStyle bossBarStyle = BarStyle.SOLID;
+    @Getter
+    protected double bossBarRadius = 60.0;
+    @Getter
+    protected Set<BarFlag> bossBarFlags = EnumSet.noneOf(BarFlag.class);
+    @Nullable
+    protected Consumer<BossbarSection.Builder> bossBarConfigurator;
+    @Nullable
+    private String bossBarSectionId;
+    @Getter
+    private final EntityDefenses defenses = EntityDefenses.fromClass(getClass());
 
     @Getter
     protected String entityId;
@@ -111,6 +116,13 @@ public abstract class BlightedEntity {
 
     @Getter
     private boolean runtimeInitialized = false;
+    private long lastDamageTick = -1;
+    private @Nullable UUID lastDamagerId;
+
+    /**
+     * Interval, in server ticks, between component updates on a bound entity.
+     */
+    public static final int COMPONENT_TICK_INTERVAL = 5;
 
     public static final int DEFAULT_MAX_HEALTH = 20;
     public static final int DEFAULT_DAMAGE = 2;
@@ -134,24 +146,6 @@ public abstract class BlightedEntity {
     }
 
     /**
-     * Obtains or creates the boss bar controller for this entity.
-     *
-     * @return the boss bar controller
-     */
-    @NonNull
-    public EntityBossBarController getOrCreateBossBar() {
-        if (bossBarController == null) {
-            bossBarController = new EntityBossBarController(
-                    BlightedSMP.getInstance(),
-                    () -> entity,
-                    () -> name,
-                    () -> entityType
-            );
-        }
-        return bossBarController;
-    }
-
-    /**
      * Spawns and initializes the entity at the given location.
      *
      * @param location spawn location
@@ -172,12 +166,13 @@ public abstract class BlightedEntity {
         onConfigureAI(entity);
 
         if (isBoss) {
-            getOrCreateBossBar().create();
+            spawnBossBar();
         }
 
         EntityManager.registerEntity(entity, this);
         componentManager.init(entity);
         initRuntime();
+        attachmentManager.resumeSynchronization();
 
         return entity;
     }
@@ -193,22 +188,26 @@ public abstract class BlightedEntity {
             entity.addScoreboardTag(FAST_PASS_TAG);
         }
 
-        attributes.rehydrate(existing, maxHealth, damage, defense, isBoss);
+        var savedHealth = existing.getHealth();
+        var persisted = persistedAttributes(existing);
+        attributes.rehydrate(existing, maxHealth, damage, defense, isBoss, persisted);
         onConfigureAI(existing);
 
         if (isBoss) {
-            getOrCreateBossBar().create();
+            spawnBossBar();
         }
         EntityManager.registerEntity(existing, this);
 
         componentManager.init(existing);
         onRehydrate(existing);
+        if (!persisted.isEmpty()) attributes.setHealth(existing, savedHealth, maxHealth);
 
         if (!runtimeInitialized) {
             initRuntime();
         } else {
             phaseManager.scheduleAllTasks();
         }
+        attachmentManager.resumeSynchronization();
     }
 
     /**
@@ -216,8 +215,8 @@ public abstract class BlightedEntity {
      */
     public void kill() {
         if (!isAlive()) return;
-        cleanup();
         entity.setHealth(0);
+        if (EntityManager.getDirectBlightedEntity(entity.getUniqueId()) == this) cleanup();
     }
 
     /**
@@ -225,14 +224,19 @@ public abstract class BlightedEntity {
      * and unregisters the entity from the framework.
      */
     public void cleanup() {
-        Location currentLocation = entity != null ? entity.getLocation() : null;
-        componentManager.onDeath(this, currentLocation);
-
         removeBossBar();
-        killAllAttachments();
+        attachmentManager.removeAll();
         componentManager.destroy(entity);
         phaseManager.cancelAllTasks();
         EntityManager.unregisterEntity(entity);
+    }
+
+    /**
+     * Notifies components of a real death before releasing their runtime state.
+     */
+    public final void cleanupAfterDeath(Location location) {
+        componentManager.onDeath(this, location);
+        cleanup();
     }
 
     /**
@@ -271,6 +275,13 @@ public abstract class BlightedEntity {
      * @param spawned bound entity
      */
     protected void onConfigureAI(LivingEntity spawned) {
+    }
+
+    /**
+     * Identifies saved attribute bases to retain when restoring this entity's runtime state.
+     */
+    protected Set<Attribute> persistedAttributes(LivingEntity existing) {
+        return Set.of();
     }
 
     /**
@@ -624,15 +635,13 @@ public abstract class BlightedEntity {
     }
 
     /**
-     * Marks this entity as a boss and configures its boss bar appearance using a fluent consumer.
+     * Marks this entity as a boss and customizes its Bedrock {@link BossbarSection.Builder}.
      *
-     * @param consumer action configuring the boss bar builder
+     * @param configurator customizer consumer for the bossbar section builder
      */
-    public void boss(@NonNull Consumer<BossBarBuilder> consumer) {
+    public void boss(@NonNull Consumer<BossbarSection.Builder> configurator) {
         this.isBoss = true;
-        BossBarBuilder builder = new BossBarBuilder();
-        consumer.accept(builder);
-        getOrCreateBossBar().configure(builder);
+        this.bossBarConfigurator = Objects.requireNonNull(configurator, "configurator cannot be null");
     }
 
     /**
@@ -640,7 +649,30 @@ public abstract class BlightedEntity {
      */
     public void boss() {
         this.isBoss = true;
-        getOrCreateBossBar();
+    }
+
+    /**
+     * Marks this entity as a boss with specified color and style.
+     *
+     * @param color boss bar color
+     * @param style boss bar style
+     */
+    public void boss(@NonNull BarColor color, @NonNull BarStyle style) {
+        this.isBoss = true;
+        this.bossBarColor = Objects.requireNonNull(color, "color cannot be null");
+        this.bossBarStyle = Objects.requireNonNull(style, "style cannot be null");
+    }
+
+    /**
+     * Marks this entity as a boss with specified color, style, and viewer radius.
+     *
+     * @param color  boss bar color
+     * @param style  boss bar style
+     * @param radius player detection radius in blocks
+     */
+    public void boss(@NonNull BarColor color, @NonNull BarStyle style, double radius) {
+        boss(color, style);
+        this.bossBarRadius = Math.max(1.0, radius);
     }
 
     /**
@@ -1056,132 +1088,32 @@ public abstract class BlightedEntity {
     }
 
     /**
-     * Attaches a non-interactive {@link ItemDisplay} entity with local 3D translation offset.
+     * Returns this entity's attachment operations for use on the server thread.
+     * Spawn or rehydrate the owner before adding attachments.
+     */
+    public EntityAttachments attachments() {
+        return attachmentManager;
+    }
+
+    void restoreSavedAttachment(Entity attachment) {
+        attachmentManager.restoreSavedAttachment(attachment);
+    }
+
+    /**
+     * Checks for consecutive damage from the same attacker during the current server tick.
      *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created ItemDisplay attachment
+     * @return whether the previous damage came from this attacker in the same tick
      */
-    public ItemDisplay attachItemDisplay(Vector offset, Consumer<ItemDisplay> configurator) {
-        return attachmentManager.attachItemDisplay(offset, configurator);
-    }
+    public boolean shouldBlockSameTickDamage(@Nullable Entity damager) {
+        if (damager == null) return false;
 
-    /**
-     * Attaches a non-interactive {@link BlockDisplay} entity with local 3D translation offset.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param configurator optional configuration consumer
-     * @return the created BlockDisplay attachment
-     */
-    public BlockDisplay attachBlockDisplay(Vector offset, Consumer<BlockDisplay> configurator) {
-        return attachmentManager.attachBlockDisplay(offset, configurator);
-    }
+        var currentTick = entity != null ? entity.getWorld().getGameTime() : System.currentTimeMillis();
+        var damagerId = damager.getUniqueId();
+        if (currentTick == lastDamageTick && damagerId.equals(lastDamagerId)) return true;
 
-    /**
-     * Attaches a multipart hittable {@link Interaction} hitbox entity.
-     *
-     * @param offset       local offset relative to base entity origin and facing yaw
-     * @param width        hitbox width
-     * @param height       hitbox height
-     * @param configurator optional configuration consumer
-     * @return the created Interaction attachment
-     */
-    public Interaction attachHitbox(Vector offset, float width, float height, Consumer<Interaction> configurator) {
-        return attachmentManager.attachHitbox(offset, width, height, configurator);
-    }
-
-    /**
-     * Attaches an entity using {@link AttachmentRole#SUBORDINATE}.
-     *
-     * @param attachmentEntity entity to attach
-     */
-    public void addAttachment(Entity attachmentEntity) {
-        attachmentManager.addAttachment(attachmentEntity);
-    }
-
-    /**
-     * Attaches an entity with the given role.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role) {
-        attachmentManager.addAttachment(attachmentEntity, role);
-    }
-
-    /**
-     * Attaches an entity with the given role and local offset.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role, Vector offset) {
-        attachmentManager.addAttachment(attachmentEntity, role, offset);
-    }
-
-    /**
-     * Attaches an entity with full offset and rotation synchronization configuration.
-     *
-     * @param attachmentEntity entity to attach
-     * @param role             attachment role
-     * @param offset           local 3D offset
-     * @param syncYaw          whether horizontal rotation follows base yaw
-     * @param syncPitch        whether vertical rotation follows base pitch
-     */
-    public void addAttachment(Entity attachmentEntity, AttachmentRole role, Vector offset, boolean syncYaw, boolean syncPitch) {
-        attachmentManager.addAttachment(attachmentEntity, role, offset, syncYaw, syncPitch);
-    }
-
-    /**
-     * Synchronizes all registered attachments to their relative world position based on base location and facing yaw.
-     */
-    public void syncAttachments() {
-        attachmentManager.syncAttachments();
-    }
-
-    /**
-     * Removes and destroys all attached entities.
-     */
-    public void killAllAttachments() {
-        attachmentManager.killAllAttachments();
-    }
-
-    /**
-     * Removes and destroys attached entities matching the specified role.
-     *
-     * @param role attachment role to remove
-     */
-    public void killAttachments(AttachmentRole role) {
-        attachmentManager.killAttachments(role);
-    }
-
-    /**
-     * Checks whether a living body attachment is currently present.
-     *
-     * @return {@code true} if a living body attachment exists
-     */
-    public boolean hasLivingBodyAttachment() {
-        return attachmentManager.hasLivingBodyAttachment();
-    }
-
-    /**
-     * Checks whether an active subordinate companion attachment is currently present.
-     *
-     * @return {@code true} if a non-dead subordinate attachment exists
-     */
-    public boolean hasSubordinateAttachments() {
-        return attachmentManager.hasSubordinateAttachments();
-    }
-
-    /**
-     * Prevents multi-hit exploits (e.g. Sweeping Edge or AoE hitting multiple hitboxes in the same tick).
-     *
-     * @param damager attacker entity or projectile shooter
-     * @return {@code true} if damage was already processed this tick by the same attacker
-     */
-    public boolean shouldBlockSameTickDamage(Entity damager) {
-        return attachmentManager.shouldBlockSameTickDamage(damager);
+        lastDamageTick = currentTick;
+        lastDamagerId = damagerId;
+        return false;
     }
 
     /**
@@ -1193,15 +1125,6 @@ public abstract class BlightedEntity {
      */
     public void addComponent(EntityComponent component) {
         componentManager.addComponent(component, entity);
-    }
-
-    /**
-     * Returns an unmodifiable view of active entity attachments.
-     *
-     * @return active entity attachments
-     */
-    public Set<EntityAttachment> getAttachments() {
-        return attachmentManager.getAttachments();
     }
 
     /**
@@ -1236,22 +1159,12 @@ public abstract class BlightedEntity {
     }
 
     /**
-     * Updates the boss bar progress to match the entity's health.
+     * Updates the boss bar for this entity if active.
      */
     public void updateBossBar() {
-        if (bossBarController == null || !bossBarController.isActive()) {
-            return;
-        }
         if (!isAlive()) {
             removeBossBar();
-            return;
         }
-        AttributeInstance maxHealthAttribute = entity.getAttribute(Attribute.MAX_HEALTH);
-        double maxHealth = (maxHealthAttribute != null && maxHealthAttribute.getValue() > 0)
-                ? maxHealthAttribute.getValue()
-                : Math.max(1, this.maxHealth);
-        double progress = entity.getHealth() / maxHealth;
-        bossBarController.updateProgress(progress);
     }
 
     /**
@@ -1260,16 +1173,73 @@ public abstract class BlightedEntity {
      * @param color bar color
      * @param style bar style
      */
-    public void setBossBarAppearance(BarColor color, BarStyle style) {
-        getOrCreateBossBar().setAppearance(color, style);
+    public void setBossBarAppearance(@NonNull BarColor color, @NonNull BarStyle style) {
+        this.bossBarColor = Objects.requireNonNull(color, "color cannot be null");
+        this.bossBarStyle = Objects.requireNonNull(style, "style cannot be null");
+        if (bossBarSectionId != null) {
+            spawnBossBar();
+        }
     }
 
     /**
-     * Removes the boss bar and all of its viewers.
+     * Registers the boss bar for this entity using Bedrock's Bossbar API.
+     */
+    public void spawnBossBar() {
+        if (!isBoss || entity == null || !entity.isValid()) {
+            return;
+        }
+
+        EntityType type = entityType;
+        if (type == EntityType.WITHER || type == EntityType.ENDER_DRAGON) {
+            return;
+        }
+
+        removeBossBar();
+
+        this.bossBarSectionId = "boss-" + entity.getUniqueId();
+
+        BossbarSection.Builder builder = BossbarSection.builder(bossBarSectionId)
+                .title(_ -> "§f§l" + name)
+                .progress(this::getHealthRatio)
+                .color(bossBarColor)
+                .style(bossBarStyle)
+                .visibleWhen(Bossbar.within(entity, bossBarRadius))
+                .expireWhen(() -> !isAlive());
+
+        if (!bossBarFlags.isEmpty()) {
+            builder.flags(bossBarFlags.toArray(BarFlag[]::new));
+        }
+
+        if (bossBarConfigurator != null) {
+            bossBarConfigurator.accept(builder);
+        }
+
+        Bossbar.register(BlightedSMP.getInstance(), builder.build());
+    }
+
+    /**
+     * Calculates the current health ratio of the entity in {@code [0.0, 1.0]}.
+     *
+     * @return current health divided by max health
+     */
+    public double getHealthRatio() {
+        if (entity == null || !entity.isValid() || entity.isDead()) {
+            return 0.0;
+        }
+        AttributeInstance maxHealthAttribute = entity.getAttribute(Attribute.MAX_HEALTH);
+        double effectiveMaxHealth = (maxHealthAttribute != null && maxHealthAttribute.getValue() > 0)
+                ? maxHealthAttribute.getValue()
+                : Math.max(1.0, this.maxHealth);
+        return Math.clamp(entity.getHealth() / effectiveMaxHealth, 0.0, 1.0);
+    }
+
+    /**
+     * Removes the boss bar associated with this entity.
      */
     public void removeBossBar() {
-        if (bossBarController != null) {
-            bossBarController.remove();
+        if (bossBarSectionId != null) {
+            Bossbar.unregister(bossBarSectionId);
+            bossBarSectionId = null;
         }
     }
 
@@ -1343,12 +1313,13 @@ public abstract class BlightedEntity {
         }
         onDefineBehavior();
 
-        addCoreAbility(1L, 1L, this::syncAttachments);
-        addCoreAbility(5L, 5L, () -> componentManager.tick(this));
+        addCoreAbility(COMPONENT_TICK_INTERVAL, COMPONENT_TICK_INTERVAL, () -> {
+            if (isAlive()) componentManager.tick(this);
+        });
 
         runtimeInitialized = true;
         phaseManager.scheduleAllCoreTasks();
-        phaseManager.evaluatePhases(maxHealth);
+        phaseManager.evaluatePhases(entity.getHealth());
     }
 
     private void configureEquipment() {

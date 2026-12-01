@@ -8,6 +8,8 @@ import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 import static fr.moussax.bedrock.text.Messenger.warn;
 
 /**
@@ -41,16 +43,9 @@ public abstract class PlayerCommand implements CommandExecutor {
     }
 
     /**
-     * Executes this command.
+     * Handles a command after the sender has been verified as a player.
      *
-     * <p>Implementations may safely assume the sender has already been verified
-     * to be a {@link Player}.
-     *
-     * @param player    the validated player executing the command
-     * @param command   the executed command
-     * @param label     the alias used to invoke the command
-     * @param arguments the command arguments
-     * @return {@code true} if the command was handled; otherwise {@code false}
+     * @return {@code true} if handled, or {@code false} to show the configured usage
      */
     protected abstract boolean execute(
             Player player,
@@ -60,34 +55,31 @@ public abstract class PlayerCommand implements CommandExecutor {
     );
 
     /**
-     * Resolves an online player by their exact username.
+     * Looks up an online player by full username.
      *
-     * <p>If no matching player is found, a warning is sent to the command sender.
-     *
-     * @param sender the command sender requesting the lookup
-     * @param name   the exact username to resolve
-     * @return the matching online player, or {@code null} if no player exists
+     * @return the player, or {@code null} after warning the sender that no player matched
      */
     protected final @Nullable Player requireTarget(CommandSender sender, String name) {
-        Player target = Bukkit.getPlayerExact(name);
-
+        var target = Bukkit.getPlayerExact(name);
         if (target == null) {
             warn(sender, "Unable to find player §4" + name);
         }
-
         return target;
     }
 
     /**
-     * Resolves an online player by their exact username.
+     * Resolves a target argument into one or more online players.
      *
-     * <p>If no matching player is found, a warning is sent to the command sender.
+     * <p>Supports {@code *} and {@code @a} to target all online players, or delegates
+     * to {@link #requireTarget(CommandSender, String)} for a single player name.
      *
-     * @param sender the player requesting the lookup
-     * @param name   the exact username to resolve
-     * @return the matching online player, or {@code null} if no player exists
+     * @return an immutable list of matched players, or an empty list if none matched
      */
-    protected final @Nullable Player requireTarget(Player sender, String name) {
-        return requireTarget((CommandSender) sender, name);
+    protected final List<Player> resolveTargets(CommandSender sender, String token) {
+        if (token.equals("*") || token.equalsIgnoreCase("@a")) {
+            return List.copyOf(Bukkit.getOnlinePlayers());
+        }
+        var target = requireTarget(sender, token);
+        return target == null ? List.of() : List.of(target);
     }
 }

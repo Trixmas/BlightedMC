@@ -2,8 +2,6 @@ package fr.moussax.blightedSMP.engine.items.listeners;
 
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
-import fr.moussax.blightedSMP.engine.items.abilities.AbilityExecutor;
-import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
 import fr.moussax.blightedSMP.engine.items.equipment.ArmorSetManager;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.Bukkit;
@@ -25,7 +23,6 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -174,8 +171,7 @@ public final class ItemAbilityListener implements Listener {
                 || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS") || name.equals("ELYTRA");
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private <T extends Event> void trigger(Player player, T event) {
+    private void trigger(Player player, Event event) {
         BlightedPlayer blightedPlayer = BlightedPlayer.get(player);
         if (blightedPlayer == null) return;
 
@@ -196,13 +192,6 @@ public final class ItemAbilityListener implements Listener {
 
         if (blightedItem == null) return;
 
-        List<ItemAbility<? extends Event>> abilities = blightedItem.getAbilities();
-        if (abilities.isEmpty()) return;
-
-        for (ItemAbility<? extends Event> ability : abilities) {
-            if (ability.getTrigger().matches(event)) {
-                AbilityExecutor.execute((ItemAbility) ability, blightedPlayer, event);
-            }
-        }
+        blightedItem.triggerAbilities(blightedPlayer, event);
     }
 }

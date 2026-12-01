@@ -15,9 +15,9 @@ public final class SetSlowmodeCommand extends ModerationCommand {
         if (arguments.length == 0) {
             int currentSlowmode = getModerationManager().getSlowmodeDelaySeconds();
             if (currentSlowmode > 0) {
-                inform(moderator, " §fChat Slowmode §eis currently §aENABLED §7(§e" + currentSlowmode + "s§7).");
+                inform(moderator, "§fChat Slowmode §eis currently §aENABLED §7(§e" + currentSlowmode + "s§7).");
             } else {
-                inform(moderator, " §fChat Slowmode §eis currently §cDISABLED§e.");
+                inform(moderator, "§fChat Slowmode §eis currently §cDISABLED§e.");
             }
             warn(moderator, "Usage: /slowmode <seconds|off>");
             return true;
@@ -26,7 +26,7 @@ public final class SetSlowmodeCommand extends ModerationCommand {
         String input = arguments[0];
         if (input.equalsIgnoreCase("off") || input.equalsIgnoreCase("disable") || input.equalsIgnoreCase("0")) {
             getModerationManager().setSlowmodeDelaySeconds(0);
-            getModerationManager().broadcastToModerators(" §d§lSTAFF! §9" + moderator.getName() + " §ehas disabled §fChat Slowmode§e.");
+            getModerationManager().broadcastToModerators("§d§lSTAFF! §9" + moderator.getName() + " §ehas disabled §fChat Slowmode§e.");
             return true;
         }
 
@@ -38,13 +38,13 @@ public final class SetSlowmodeCommand extends ModerationCommand {
 
         if (secondsDuration <= 0) {
             getModerationManager().setSlowmodeDelaySeconds(0);
-            getModerationManager().broadcastToModerators(" §d§lSTAFF! §9" + moderator.getName() + " §ehas disabled §fChat Slowmode§e.");
+            getModerationManager().broadcastToModerators("§d§lSTAFF! §9" + moderator.getName() + " §ehas disabled §fChat Slowmode§e.");
             return true;
         }
 
         int seconds = (int) Math.min(secondsDuration, Integer.MAX_VALUE);
         getModerationManager().setSlowmodeDelaySeconds(seconds);
-        getModerationManager().broadcastToModerators(" §d§lSTAFF! §9" + moderator.getName() + " §eset §fChat Slowmode §eto §6" + seconds + "s§e.");
+        getModerationManager().broadcastToModerators("§d§lSTAFF! §9" + moderator.getName() + " §eset §fChat Slowmode §eto §6" + seconds + "s§e.");
         return true;
     }
 }

@@ -1,18 +1,33 @@
 package fr.moussax.blightedSMP.engine.entities.attachment;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Optional;
+
 /**
- * Defines the functional role of an attached entity in a composite {@link fr.moussax.blightedSMP.engine.entities.BlightedEntity}.
- *
- * <ul>
- *   <li>{@link #VISUAL} — A non-interactive render element (Display entity: Item, Block, or Text)
- *       locked to a local 3D offset relative to the base entity's origin and facing yaw.</li>
- *   <li>{@link #HITBOX} — An {@link org.bukkit.entity.Interaction} entity that intercepts melee/projectile attacks,
- *       redirects damage to the base entity, and forwards damage events.</li>
- *   <li>{@link #SUBORDINATE} — A companion or non-rigid attached entity that cleans up on owner death.</li>
- * </ul>
+ * Determines how an attachment moves and whether damage to it is routed to its owner.
  */
-public enum AttachmentRole {
+enum AttachmentRole {
+
+    /**
+     * A display that rides the owner or follows an owner-relative placement.
+     */
     VISUAL,
+
+    /**
+     * An owner-relative target whose damage is redirected to the owner.
+     */
     HITBOX,
-    SUBORDINATE
+
+    /**
+     * A companion that moves independently and is removed during owner cleanup.
+     */
+    SUBORDINATE;
+
+    static Optional<AttachmentRole> fromSavedName(@Nullable String name) {
+        for (var role : values()) {
+            if (role.name().equals(name)) return Optional.of(role);
+        }
+        return Optional.empty();
+    }
 }

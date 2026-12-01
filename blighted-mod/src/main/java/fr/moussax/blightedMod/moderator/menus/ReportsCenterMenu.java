@@ -134,7 +134,7 @@ public final class ReportsCenterMenu extends PaginatedMenu implements TickableMe
         }
         ReportData report = reports.get(index);
         ReportManager.getInstance().dismissReport(report.id());
-        inform(moderator, " §eYou dismissed §creport #" + report.id() + " §eagainst §d" + report.targetName() + "§e.");
+        inform(moderator, "§eYou dismissed §creport #" + report.id() + " §eagainst §d" + report.targetName() + "§e.");
         refresh(moderator);
     }
 

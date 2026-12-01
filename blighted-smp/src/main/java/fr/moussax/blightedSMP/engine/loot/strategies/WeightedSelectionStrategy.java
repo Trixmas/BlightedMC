@@ -23,9 +23,11 @@ public final class WeightedSelectionStrategy implements LootSelectionStrategy {
     @Override
     public List<LootEntry> select(List<LootEntry> validEntries, LootContext context) {
         List<LootEntry.Weighted> weightedEntries = new ArrayList<>();
-        for (LootEntry entry : validEntries) {
+        var maximumWeight = 0.0;
+        for (var entry : validEntries) {
             if (entry instanceof LootEntry.Weighted weightedEntry) {
                 weightedEntries.add(weightedEntry);
+                maximumWeight = Math.max(maximumWeight, weightedEntry.weight());
             }
         }
 
@@ -33,17 +35,20 @@ public final class WeightedSelectionStrategy implements LootSelectionStrategy {
             return Collections.emptyList();
         }
 
-        double totalWeight = 0;
-        for (LootEntry.Weighted entry : weightedEntries) {
-            totalWeight += entry.weight();
+        // Scaling keeps the sum finite without changing the relative weights.
+        var totalWeight = 0.0;
+        for (var entry : weightedEntries) {
+            totalWeight += entry.weight() / maximumWeight;
         }
 
-        double roll = context.random().nextDouble() * totalWeight;
-        double accumulated = 0;
+        var roll = context.random().nextDouble(totalWeight);
+        var accumulated = 0.0;
 
-        for (LootEntry.Weighted entry : weightedEntries) {
-            accumulated += entry.weight();
-            if (roll <= accumulated) {
+        var lastIndex = weightedEntries.size() - 1;
+        for (var index = 0; index < lastIndex; index++) {
+            var entry = weightedEntries.get(index);
+            accumulated += entry.weight() / maximumWeight;
+            if (roll < accumulated) {
                 return List.of(entry);
             }
         }

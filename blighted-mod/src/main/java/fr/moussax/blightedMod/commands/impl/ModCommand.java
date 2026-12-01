@@ -11,7 +11,7 @@ public final class ModCommand extends ModerationCommand {
     protected boolean executeModeration(Player moderator, Command command, String label, String[] arguments) {
         if (arguments.length > 0) {
             String message = String.join(" ", arguments);
-            String formattedMessage = " §9§lMOD §9" + moderator.getName() + " §f§l» §e§l" + message;
+            String formattedMessage = "§9§lMOD §9" + moderator.getName() + " §f§l» §e§l" + message;
             Bukkit.broadcastMessage(" ");
             Bukkit.broadcastMessage(formattedMessage);
             Bukkit.broadcastMessage(" ");

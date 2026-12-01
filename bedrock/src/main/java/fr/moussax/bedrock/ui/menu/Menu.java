@@ -27,13 +27,10 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * Base class for interactive inventory menus.
+ * Base class for inventory menus. Each instance serves one viewer at a time on the server thread.
  *
  * <p>Menus define their contents through {@link #build(Player)} and can bind
  * actions to individual slots for different click interactions.</p>
- *
- * <p>Supports presets, dynamically built items, slot filling, submenus,
- * navigation, and in-place refreshes.</p>
  */
 public abstract class Menu implements InventoryHolder {
 
@@ -86,11 +83,8 @@ public abstract class Menu implements InventoryHolder {
     public abstract void build(Player player);
 
     /**
-     * Opens this menu for the specified player.
-     *
-     * <p>The menu is rebuilt before opening and registered with the menu system.</p>
-     *
-     * @param player player for whom the menu is opened
+     * Rebuilds and opens a new inventory for the player while the menu system is available.
+     * Opening is skipped if the system is unavailable or shutting down.
      */
     public void open(@NonNull Player player) {
         if (menuSystem == null && MenuSystem.getInstance() != null) {
@@ -116,29 +110,23 @@ public abstract class Menu implements InventoryHolder {
     }
 
     /**
-     * Returns the player currently viewing this menu, if online.
+     * Resolves the player id stored by the most recent {@link #open(Player)} call.
+     * The player may have since closed the menu or reconnected.
      *
-     * @return current viewer, or {@code null} if unavailable
+     * @return the online player for that id, or {@code null} if the id is unset or offline
      */
     @Nullable
     protected Player getPlayer() {
         return viewerId != null ? Bukkit.getPlayer(viewerId) : null;
     }
 
-    /**
-     * Returns the title of this menu.
-     *
-     * @return menu title
-     */
     @NonNull
     public String getTitle() {
         return title;
     }
 
     /**
-     * Returns the slot definitions for this menu.
-     *
-     * @return map of slot index to menu slot
+     * Returns the live map of slot definitions. Changes here affect menu actions and later renders.
      */
     @NonNull
     public Map<Integer, MenuSlot> getSlots() {
@@ -197,9 +185,9 @@ public abstract class Menu implements InventoryHolder {
      * @return the configured menu slot
      */
     public MenuSlot setItem(int slot, @NonNull ItemStack item, @NonNull Map<MenuItemInteraction, MenuAction> actions) {
-        MenuSlot slotObj = new MenuSlot(item, actions);
-        slots.put(slot, slotObj);
-        return slotObj;
+        MenuSlot menuSlot = new MenuSlot(item, actions);
+        slots.put(slot, menuSlot);
+        return menuSlot;
     }
 
     /**
@@ -238,14 +226,8 @@ public abstract class Menu implements InventoryHolder {
     }
 
     /**
-     * Places a static item without an action.
-     *
-     * <p>Slots placed with this method are non-interactive and will not trigger
-     * click actions or button click sounds.</p>
-     *
-     * @param slot inventory slot index
-     * @param item item displayed in the slot
-     * @return the configured menu slot
+     * Updates the slot definition, preserving its existing click actions and sound settings.
+     * A newly created slot has no click action or button sound.
      */
     public MenuSlot setItem(int slot, @NonNull ItemStack item) {
         MenuSlot existing = slots.get(slot);
@@ -258,13 +240,7 @@ public abstract class Menu implements InventoryHolder {
         return created;
     }
 
-    /**
-     * Places a preset item without an action.
-     *
-     * @param slot   inventory slot index
-     * @param preset item preset
-     * @return the configured menu slot
-     */
+    /** Applies the preset item with the slot behavior of {@link #setItem(int, ItemStack)}. */
     public MenuSlot setItem(int slot, @NonNull MenuElementPreset preset) {
         return setItem(slot, preset.getItem());
     }
@@ -397,14 +373,7 @@ public abstract class Menu implements InventoryHolder {
         return setItem(slot, material, builder, MenuItemInteraction.ANY_CLICK, action);
     }
 
-    /**
-     * Builds and places a decorative item without an action.
-     *
-     * @param slot     inventory slot index
-     * @param material base material
-     * @param builder  item configuration callback
-     * @return the configured menu slot
-     */
+    /** Configures an item and places it with {@link #setItem(int, ItemStack)}. */
     public MenuSlot setItem(int slot, @NonNull Material material, @NonNull Consumer<ItemBuilder> builder) {
         ItemBuilder itemBuilder = new ItemBuilder(material);
         builder.accept(itemBuilder);
@@ -588,11 +557,7 @@ public abstract class Menu implements InventoryHolder {
     }
 
     /**
-     * Called after a player modifies an interactable slot.
-     *
-     * <p>The default implementation performs no action.</p>
-     *
-     * @param player player who modified the menu
+     * Runs one tick after a permitted inventory interaction. The player may have changed views by then.
      */
     public void onUpdate(@NonNull Player player) {
     }
@@ -605,6 +570,17 @@ public abstract class Menu implements InventoryHolder {
      * @param player player who closed the menu
      */
     public void onClose(Player player) {
+    }
+
+    /**
+     * Releases resources of the closing view synchronously, including during logout and plugin shutdown.
+     * A menu opened again may already have a different inventory.
+     *
+     * @param player player closing the inventory
+     * @param closedInventory inventory belonging to the closing view
+     */
+    public void onClose(Player player, Inventory closedInventory) {
+        onClose(player);
     }
 
     /**

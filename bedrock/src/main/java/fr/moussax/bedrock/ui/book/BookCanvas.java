@@ -35,12 +35,11 @@ public final class BookCanvas {
     }
 
     /**
-     * Calculates the exact pixel width of a string rendered in Minecraft's default font.
+     * Estimates a string's pixel width using this canvas's character width table.
      *
-     * <p>Color and format codes (§ and &) are accounted for; bold styling adds 1 pixel per character.</p>
+     * <p>Handles {@code §} and {@code &} formatting codes. Bold styling adds one pixel per character.</p>
      *
-     * @param text the text to measure
-     * @return total width in pixels
+     * @return estimated width in pixels, or zero for null or empty text
      */
     public static int measurePixelWidth(@Nullable String text) {
         if (text == null || text.isEmpty()) {
@@ -94,10 +93,7 @@ public final class BookCanvas {
     }
 
     /**
-     * Centers text horizontally across the 114-pixel book page width by prepending space padding.
-     *
-     * @param text the text to center
-     * @return centered text padded with leading spaces
+     * Adds leading spaces to center text within {@link #PAGE_WIDTH_PIXELS} as closely as whole spaces allow.
      */
     public static String center(@NonNull String text) {
         int spaces = calculateCenterSpaces(text);
