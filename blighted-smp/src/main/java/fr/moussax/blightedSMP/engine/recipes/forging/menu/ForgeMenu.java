@@ -20,6 +20,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 
 public final class ForgeMenu extends Menu implements TickableMenu {
@@ -78,7 +79,7 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         }
 
         fillEmptyWith(MenuElementPreset.EMPTY_SLOT_FILLER);
-        setupGrid();
+        fillSlots(GRID_SLOTS, new ItemStack(Material.AIR));
 
         if (recipe != null) {
             displayRequiredIngredients();
@@ -89,21 +90,10 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         setupActionButtons(player);
     }
 
-    private void setupGrid() {
-        ItemBuilder recipeSlot = new ItemBuilder(Material.LIGHT_GRAY_STAINED_GLASS_PANE, "§cLocked Slot");
-        if (recipe == null) {
-            recipeSlot.addLore("§7Select a recipe to view", "§7the required materials.");
-        } else {
-            recipeSlot.addLore("§7This slot isn't used for", "§7the selected recipe.");
-        }
-
-        fillSlots(GRID_SLOTS, recipeSlot.toItemStack());
-    }
-
     private void setupResultDisplay() {
         if (recipe == null) {
             ItemStack noRecipe = new ItemBuilder(Material.BARRIER, "§cRecipe Required")
-                    .addLore("§7Select a recipe from the", "§7recipe book to start forging.")
+                    .addLore("§7Select a recipe from", "§7Forge Recipes to start forging.")
                     .toItemStack();
             setItem(25, noRecipe);
             return;
@@ -146,10 +136,10 @@ public final class ForgeMenu extends Menu implements TickableMenu {
     }
 
     private void displayRequiredIngredients() {
-        for (int i = 0; i < recipe.getIngredients().size() && i < GRID_SLOTS.length; i++) {
-            RecipeIngredient ingredient = recipe.getIngredients().get(i);
-            ItemStack displayItem = createDisplayItem(ingredient);
-            setItem(GRID_SLOTS[i], displayItem);
+        for (var entry : recipe.getIngredientSlots().entrySet()) {
+            if (entry.getKey() >= GRID_SLOTS.length) break;
+            var displayItem = createDisplayItem(entry.getValue());
+            setItem(GRID_SLOTS[entry.getKey()], displayItem);
         }
     }
 
@@ -160,12 +150,12 @@ public final class ForgeMenu extends Menu implements TickableMenu {
     private void setupStatusPanes() {
         Material indicator = determineIndicatorMaterial();
 
-        ItemStack sacrificedItemPane = new ItemBuilder(indicator, "§6Items to Process")
-                .addLore("§7The materials required to forge", "§7the item are displayed in this side.")
+        ItemStack sacrificedItemPane = new ItemBuilder(indicator, "§fIngredients Required")
+                .addLore("§7The ingredients required to forge", "§7the item are displayed on this side.")
                 .toItemStack();
 
-        ItemStack forgedItemPane = new ItemBuilder(indicator, "§6Item to Forge")
-                .addLore("§7The item you will create", "§7with the required materials.")
+        ItemStack forgedItemPane = new ItemBuilder(indicator, "§fItem to Forge")
+                .addLore("§7The item you will forge", "§7with the required ingredients.")
                 .toItemStack();
 
         fillSlots(REQUIRED_ITEM_INDICATOR_SLOTS, sacrificedItemPane);
@@ -190,22 +180,20 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         ItemBuilder builder = new ItemBuilder(Material.ANVIL);
 
         if (recipe == null) {
-            builder.setDisplayName("§aForge Item")
-                    .addLore("§7Select a recipe from the", "§7Recipe Book to start forging.");
+            builder.setDisplayName("§fForge Item")
+                    .addLore("§7Select a recipe from", "§7Forge Recipes to start forging.");
         } else if (isForging) {
             builder.setDisplayName("§6Forging...");
         } else {
-            builder.setDisplayName("§aConfirm process").addLore("", " §7Items required: ");
-            for (RecipeIngredient ingredient : recipe.getIngredients()) {
-                builder.addLore(" §8‣ " + Utilities.extractIngredientName(ingredient) + " §8x" + ingredient.getAmount());
-            }
+            builder.setDisplayName("§aForge Item").addLore("", " §7Ingredients required:");
+            appendRequiredIngredients(builder, recipe);
 
             builder.addLore(
                     "",
                     " §8Consumes §6🪣 " + Formatter.formatDecimalWithCommas(recipe.getFuelCost()) + "mB §8of fuel",
                     " §8when forging finishes.",
                     "",
-                    canForge ? "§eClick to confirm!" : "§cMissing ingredients or insufficient fuel!"
+                    canForge ? "§eClick to forge!" : "§cMissing ingredients or insufficient fuel!"
             ).setEnchantmentGlint(canForge);
         }
 
@@ -220,8 +208,28 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         }).withoutSound();
     }
 
+    /**
+     * Appends ingredient lore in first-occurrence order, totaling identical stackable
+     * ingredients by id and keeping non-stackable entries separate. Use on the server thread.
+     */
+    static void appendRequiredIngredients(ItemBuilder builder, ForgeRecipe recipe) {
+        var amounts = new HashMap<String, Integer>();
+        for (var ingredient : recipe.getIngredients()) {
+            amounts.merge(ingredient.getId(), ingredient.getAmount(), Integer::sum);
+        }
+
+        var displayedIds = new HashSet<String>();
+        for (var ingredient : recipe.getIngredients()) {
+            var isStackable = ingredient.toItemStack().getMaxStackSize() > 1;
+            if (isStackable && !displayedIds.add(ingredient.getId())) continue;
+
+            var amount = isStackable ? amounts.get(ingredient.getId()) : ingredient.getAmount();
+            builder.addLore(" §8‣ " + Utilities.extractIngredientName(ingredient) + " §8x" + amount);
+        }
+    }
+
     private void setupNavigationButtons() {
-        ItemStack recipeBook = new ItemBuilder(Material.KNOWLEDGE_BOOK, "§6Forge Recipes")
+        ItemStack recipeBook = new ItemBuilder(Material.KNOWLEDGE_BOOK, "§fForge Recipes")
                 .addLore("§7View all §6Forge Recipes §7and ", "§7their requirements.", "", "§eClick to view!")
                 .toItemStack();
 
@@ -245,35 +253,35 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         int barLength = 20;
         double valuePerSegment = MAXIMUM_FORGE_FUEL / (double) barLength;
 
-        return new ItemBuilder(Material.CAMPFIRE, "§6Fuel Meter")
+        return new ItemBuilder(Material.CAMPFIRE, "§fFuel Meter")
                 .addLore(
                         "§r " + Formatter.createProgressBar(currentFuel, barLength, valuePerSegment, ChatColor.YELLOW) + " §e" + formattedCurrent + "§6/§e" + formattedMax + "mB ",
                         "",
-                        " §7Fill your forge with §c🔥 thermal fuel §7like",
-                        " §7§fLava Bucket§7, to power the forge and",
-                        " §7craft advanced items.",
+                        " §7Fill your forge with §c🔥 thermal fuel §7such",
+                        " §7as §fLava Bucket§7, to power the forge and",
+                        " §7forge advanced items.",
                         ""
                 )
                 .glow().toItemStack();
     }
 
     private ItemStack createFuelGuide() {
-        return new ItemBuilder(Material.BLAZE_POWDER, "§6Thermal Fuel")
+        return new ItemBuilder(Material.BLAZE_POWDER, "§fThermal Fuel")
                 .addLore(
                         "§8Measured in millibuckets (mB)", "",
                         " §7There are various types of §6Thermal Fuel ",
-                        " §7that you can use to power your Forge.",
-                        " §7Each offers various §6🪣 mB §7of fuel",
-                        " §7based on their §c🔥 heat strength§7.",
+                        " §7that you can use to power your forge.",
+                        " §7Each provides a different amount of",
+                        " §6🪣 mB §7based on its §c🔥 heat strength§7.",
                         " ",
                         "   §8‣ §fCoal §8- §610mB",
                         "   §8‣ §fMagma Block §8- §640mB",
                         "   §8‣ §fBlaze Rod §8- §6200mB",
                         "   §8‣ §fLava Bucket §8- §61,000mB",
-                        "   §8‣ §eSmoldering Ember §8- §63,000mB",
+                        "   §8‣ §fSmoldering Ember §8- §63,000mB",
                         "   §8‣ §bBlazing Bucket §8- §610,000mB ",
-                        "   §8‣ §dMagma Bucket §8- §620,000mB",
-                        "   §8‣ §cPlasma Bucket §8- §650,000mB",
+                        "   §8‣ §bMagma Bucket §8- §620,000mB",
+                        "   §8‣ §6Plasma Bucket §8- §650,000mB",
                         ""
                 )
                 .glow()
@@ -285,7 +293,7 @@ public final class ForgeMenu extends Menu implements TickableMenu {
 
         return new ItemBuilder(Material.CAULDRON, "§fInsert Fuel from Inventory")
                 .addLore(
-                        "§7Grab as much fuel that will fit into ",
+                        "§7Grab as much fuel as will fit into ",
                         "§7the forge from your inventory.", "",
                         "§7 In your inventory: §6🪣 " + Formatter.formatDecimalWithCommas(fuelInInventory) + "mB", "",
                         "§eClick to insert!"
@@ -368,7 +376,7 @@ public final class ForgeMenu extends Menu implements TickableMenu {
 
         checkRequirements(player);
         if (!canForge) {
-            Messenger.warn(player, "Not enough resources!");
+            Messenger.warn(player, "Missing ingredients or insufficient fuel!");
             refresh(player);
             return;
         }

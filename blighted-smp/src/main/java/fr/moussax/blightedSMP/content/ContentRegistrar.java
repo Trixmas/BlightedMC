@@ -8,7 +8,7 @@ import fr.moussax.blightedSMP.content.equipment.armor.RocketBoots;
 import fr.moussax.blightedSMP.content.equipment.tools.BlightedTools;
 import fr.moussax.blightedSMP.content.equipment.weapons.Bonemerang;
 import fr.moussax.blightedSMP.content.equipment.weapons.GlimmeringEye;
-import fr.moussax.blightedSMP.content.equipment.weapons.KnightsSword;
+import fr.moussax.blightedSMP.content.equipment.weapons.UniqueSwords;
 import fr.moussax.blightedSMP.content.materials.ThermalFuels;
 import fr.moussax.blightedSMP.content.recipes.EquipmentRecipes;
 import fr.moussax.blightedSMP.content.recipes.ForgeRecipes;
@@ -43,7 +43,7 @@ public final class ContentRegistrar {
     public static final List<RegistryModule<Consumer<BlightedItem>>> ITEM_MODULES = List.of(
             new Bonemerang(),
             new GlimmeringEye(),
-            new KnightsSword(),
+            new UniqueSwords(),
             new RocketBoots(),
             new ThermalFuels(),
             new BlightedArtifacts(),

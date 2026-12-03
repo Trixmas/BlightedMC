@@ -79,7 +79,7 @@ public final class VoidFishingHook implements CustomFishingHook {
                 Location hookLocation = hook.getLocation();
 
                 if (hookLocation.getY() <= MIN_Y_LEVEL) {
-                    Messenger.warn(player, "The void consumes your hook. Life cannot endure beneath Y0.");
+                    Messenger.warn(player, "The line snapped in the deep void. Cast higher up.");
                     remove();
                     hook.remove();
                     return;
@@ -89,7 +89,7 @@ public final class VoidFishingHook implements CustomFishingHook {
                 if (dropDistance >= MIN_DROP_DISTANCE) {
                     double distanceSquared = (hookLocation.getX() * hookLocation.getX()) + (hookLocation.getZ() * hookLocation.getZ());
                     if (distanceSquared <= CENTRAL_ISLAND_RADIUS_SQUARED) {
-                        Messenger.warn(player, "The void beneath the central island is barren. Cast farther out.");
+                        Messenger.warn(player, "The void here is too shallow. Cast past the main island.");
                         remove();
                         hook.remove();
                         return;

@@ -18,7 +18,7 @@ public final class RecipeBookMenu extends PaginatedMenu {
     private final List<BlightedRecipe> cachedRecipes;
 
     public RecipeBookMenu(@org.jspecify.annotations.Nullable Menu previousMenu) {
-        super("Recipes", 54, previousMenu != null ? previousMenu : new CraftingTableMenu());
+        super("Crafting Recipes", 54, previousMenu != null ? previousMenu : new CraftingTableMenu());
         this.cachedRecipes = new ArrayList<>(RecipeRegistry.getAll());
         this.cachedRecipes.sort((firstRecipe, secondRecipe) -> {
             String firstName = firstRecipe.getResult().getDisplayName();
@@ -43,7 +43,7 @@ public final class RecipeBookMenu extends PaginatedMenu {
 
     @Override
     protected void onBuildHeader(@NonNull Player viewer) {
-        setTitle("(" + getCurrentPageNumber() + "/" + getTotalPages() + ") Recipes");
+        setTitle("(" + getCurrentPageNumber() + "/" + getTotalPages() + ") Crafting Recipes");
     }
 
     @Override

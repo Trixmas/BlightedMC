@@ -87,7 +87,7 @@ public final class CraftingRecipePreviewMenu extends Menu implements TickableMen
         }
 
         setItem(WORKBENCH_SLOT, new ItemBuilder(Material.SCULK_CATALYST, "§fForgotten Workbench")
-                .addLore("§7Craft this recipe by using a forgotten", "§7workbench or Quickcraft. ")
+                .addLore("§7Craft this item using a Forgotten", "§7Workbench or Quickcraft.")
                 .toItemStack());
 
         ItemStack resultItem = recipe.assemble(createVirtualCraftingGrid());
@@ -143,7 +143,7 @@ public final class CraftingRecipePreviewMenu extends Menu implements TickableMen
         ItemBuilder builder = new ItemBuilder(Material.GOLDEN_PICKAXE, "§fQuickcraft");
         builder.addLore(
                 "§7Craft this item instantly from",
-                "§7your inventory materials.",
+                "§7your inventory ingredients.",
                 "",
                 " §7Ingredients required:"
         );
@@ -173,7 +173,7 @@ public final class CraftingRecipePreviewMenu extends Menu implements TickableMen
         setItem(QUICKCRAFT_SLOT, builder.toItemStack(), (clickingPlayer, _) -> {
             if (!canQuickcraft) {
                 playErrorSound(clickingPlayer);
-                Messenger.warn(clickingPlayer, "You're missing some ingredients to Quickcraft this item!");
+                Messenger.warn(clickingPlayer, "Missing ingredients!");
                 return;
             }
             PluginContext.delay(() -> executeQuickcraft(clickingPlayer), 1L);

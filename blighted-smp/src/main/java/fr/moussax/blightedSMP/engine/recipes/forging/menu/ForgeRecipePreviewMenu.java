@@ -1,17 +1,17 @@
 package fr.moussax.blightedSMP.engine.recipes.forging.menu;
 
-import fr.moussax.blightedSMP.content.sound.BlightedSounds;
-import fr.moussax.blightedSMP.engine.items.BlightedItem;
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
-import fr.moussax.blightedSMP.engine.recipes.RecipePreviewManager;
-import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.bedrock.scheduling.PluginContext;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.bedrock.ui.menu.Menu;
 import fr.moussax.bedrock.ui.menu.TickableMenu;
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.blightedSMP.content.sound.BlightedSounds;
+import fr.moussax.blightedSMP.engine.items.BlightedItem;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
+import fr.moussax.blightedSMP.engine.recipes.RecipePreviewManager;
+import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
@@ -21,7 +21,9 @@ import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 
 public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
 
@@ -93,12 +95,12 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         boolean canHyperforge = checkCanHyperforge(player);
         Material indicator = canHyperforge ? Material.LIME_STAINED_GLASS_PANE : Material.RED_STAINED_GLASS_PANE;
 
-        ItemStack requiredItemsPane = new ItemBuilder(indicator, "§6Items to Process")
-                .addLore("§7The materials required to forge", "§7the item are displayed in this side.")
+        ItemStack requiredItemsPane = new ItemBuilder(indicator, "§fIngredients Required")
+                .addLore("§7The ingredients required to forge", "§7the item are displayed on this side.")
                 .toItemStack();
 
-        ItemStack forgedItemPane = new ItemBuilder(indicator, "§6Item to Forge")
-                .addLore("§7The item you will create", "§7with the required materials.")
+        ItemStack forgedItemPane = new ItemBuilder(indicator, "§fItem to Forge")
+                .addLore("§7The item you will forge", "§7with the required ingredients.")
                 .toItemStack();
 
         fillSlots(REQUIRED_ITEM_INDICATOR_SLOTS, requiredItemsPane);
@@ -107,7 +109,7 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         setItem(ITEM_INDICATOR, new ItemBuilder(indicator).hideTooltip().toItemStack());
 
         setItem(FORGE_SLOT, new ItemBuilder(Material.BLAST_FURNACE, "§fBlighted Forge")
-                .addLore("§7Forge this recipe using a blighted", "§7forge or Hyperforge.")
+                .addLore("§7Forge this item using a Blighted", "§7Forge or Hyperforge.")
                 .toItemStack());
     }
 
@@ -126,16 +128,14 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
     }
 
     private void setupIngredientGrid() {
-        ItemBuilder emptySlotBuilder = new ItemBuilder(Material.LIGHT_GRAY_STAINED_GLASS_PANE, "§cUnused Slot")
-                .addLore("§7This slot isn't used for", "§7the selected recipe.");
-        fillSlots(GRID_SLOTS, emptySlotBuilder.toItemStack());
+        fillSlots(GRID_SLOTS, new ItemStack(Material.AIR));
 
-        List<RecipeIngredient> ingredients = recipe.getIngredients();
-        for (int i = 0; i < ingredients.size() && i < GRID_SLOTS.length; i++) {
-            RecipeIngredient ingredient = ingredients.get(i);
-            ItemStack displayItem = createIngredientDisplay(ingredient);
+        for (var entry : recipe.getIngredientSlots().entrySet()) {
+            if (entry.getKey() >= GRID_SLOTS.length) break;
+            var ingredient = entry.getValue();
+            var displayItem = createIngredientDisplay(ingredient);
 
-            setItem(GRID_SLOTS[i], displayItem, (clickingPlayer, _) -> {
+            setItem(GRID_SLOTS[entry.getKey()], displayItem, (clickingPlayer, _) -> {
                 if (!ingredient.isCustom() || ingredient.getItem() == null) return;
                 RecipePreviewManager.openPreview(clickingPlayer, ingredient.getItem(), this);
             });
@@ -153,10 +153,10 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
     }
 
     private void setupFuelDisplay() {
-        ItemStack fuelInfo = new ItemBuilder(Material.CAMPFIRE, "§6Fuel Requirement")
+        ItemStack fuelInfo = new ItemBuilder(Material.CAMPFIRE, "§fThermal Fuel Required")
                 .addLore(
                         "§7Requires §6🪣 " + Formatter.formatDecimalWithCommas(recipe.getFuelCost()) + "mB §7of thermal fuel",
-                        "§7to power the forging process."
+                        "§7to forge this item."
                 )
                 .toItemStack();
         setItem(FUEL_INFO_SLOT, fuelInfo);
@@ -175,9 +175,9 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         ItemBuilder builder = new ItemBuilder(Material.ANVIL, "§fHyperforge");
         builder.addLore(
                 "§7Forge this item instantly from your",
-                "§7inventory materials & thermal fuel.",
+                "§7inventory ingredients and thermal fuel.",
                 "",
-                " §7Requirements:"
+                " §7Ingredients required:"
         );
 
         for (Map.Entry<String, IngredientInfo> entry : requirements.entrySet()) {
@@ -202,6 +202,7 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         String fuelStatus = hasSufficientFuel ? "§a✔" : "§c❌";
         String fuelCountColor = hasSufficientFuel ? "§a" : "§c";
         builder.addLore(
+                "",
                 " " + fuelStatus + " §7Thermal Fuel §8" + Formatter.formatDecimalWithCommas(fuelCost) + "mB §7(" + fuelCountColor + Formatter.formatDecimalWithCommas(currentFuel) + "§7/§a" + Formatter.formatDecimalWithCommas(fuelCost) + "mB§7)"
         );
 
@@ -215,7 +216,7 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         setItem(HYPERFORGE_SLOT, builder.toItemStack(), (clickingPlayer, _) -> {
             if (!canHyperforge) {
                 playErrorSound(clickingPlayer);
-                Messenger.warn(clickingPlayer, "You're missing some ingredients or insufficient fuel to Hyperforge this item!");
+                Messenger.warn(clickingPlayer, "Missing ingredients or insufficient fuel!");
                 return;
             }
             PluginContext.delay(() -> executeHyperforge(clickingPlayer), 1L);

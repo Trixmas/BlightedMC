@@ -1,14 +1,14 @@
 package fr.moussax.blightedSMP.engine.fishing.hooks;
 
+import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.engine.fishing.FishingComboTracker;
 import fr.moussax.blightedSMP.engine.fishing.FishingLootTable;
 import fr.moussax.blightedSMP.engine.fishing.FishingMethod;
-import fr.moussax.blightedSMP.engine.fishing.FishingComboTracker;
 import fr.moussax.blightedSMP.engine.fishing.modifiers.FishingSpeedCalculator;
 import fr.moussax.blightedSMP.engine.fishing.registry.FishingLootRegistry;
-import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
-import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.blightedSMP.engine.items.ItemType;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.*;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
@@ -148,7 +148,7 @@ public final class LavaFishingHook implements CustomFishingHook {
         if (hook.isInWater()) {
             hook.remove();
             remove();
-            Messenger.warn(player, "This rod thirsts for molten depths, not ordinary waters.");
+            Messenger.warn(player, "Water shatters the temper. Cast only in §6lava§c.");
             return true;
         }
         return false;

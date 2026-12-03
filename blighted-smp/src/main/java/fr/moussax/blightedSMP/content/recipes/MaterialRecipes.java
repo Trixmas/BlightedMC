@@ -14,30 +14,37 @@ public final class MaterialRecipes implements RegistryModule<Consumer<BlightedRe
     @Override
     public void register(Consumer<BlightedRecipe> registry) {
 
+        var smolderingEmber = shapedRecipe("SMOLDERING_EMBER", 1)
+                .shape("aba", "bcb", "aba")
+                .bind('a', Material.BLAZE_ROD, 1)
+                .bind('b', Material.MAGMA_BLOCK, 1)
+                .bind('c', Material.FIRE_CHARGE, 1)
+                .build();
+
         var blightedCraftingTable = shapedRecipe("FORGOTTEN_WORKBENCH", 1)
-                .shape(" a ", "bcb", "ddd")
-                .bind('a', Material.BOOK, 1)
-                .bind('b', Material.RED_WOOL, 1)
+                .shape("aba", "aca", "ddd")
+                .bind('a', Material.SCULK, 1)
+                .bind('b', Material.SCULK_CATALYST, 1)
                 .bind('c', Material.CRAFTING_TABLE, 1)
-                .bind('d', Material.OBSIDIAN, 1)
+                .bind('d', Material.IRON_BLOCK, 1)
                 .build();
 
         var blightedForgeRecipe = shapedRecipe("BLIGHTED_FORGE", 1)
-                .shape("aba", "cdc", "aea")
-                .bind('a', Material.IRON_BLOCK, 1)
-                .bind('b', Material.BLAST_FURNACE, 1)
-                .bind('c', ItemRegistry.get("SMOLDERING_EMBER"), 2)
-                .bind('d', Material.LAVA_BUCKET, 1)
+                .shape("aba", "cdc", "cec")
+                .bind('a', Material.MAGMA_BLOCK, 1)
+                .bind('b', ItemRegistry.get("SMOLDERING_EMBER"), 1)
+                .bind('c', Material.CRYING_OBSIDIAN, 1)
+                .bind('d', Material.BLAST_FURNACE, 1)
                 .bind('e', ItemRegistry.get("FORGOTTEN_WORKBENCH"), 1)
                 .build();
 
-        BlightedRecipe magmaRodRecipe = shapedRecipe("MAGMA_ROD", 1)
-                .shape("  a", " ab", "abc")
+        BlightedRecipe magmaRodRecipe = shapedRecipe("CINDER_CASTER", 1)
+                .shape("  a", " ab", "a b")
                 .bind('a', Material.BLAZE_ROD, 1)
-                .bind('b', Material.MAGMA_CREAM, 1)
-                .bind('c', Material.GHAST_TEAR, 1)
+                .bind('b', Material.IRON_CHAIN, 1)
                 .build();
 
+        registry.accept(smolderingEmber);
         registry.accept(blightedCraftingTable);
         registry.accept(blightedForgeRecipe);
         registry.accept(magmaRodRecipe);

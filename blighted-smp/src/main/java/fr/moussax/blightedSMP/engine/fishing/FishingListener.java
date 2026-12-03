@@ -1,5 +1,6 @@
 package fr.moussax.blightedSMP.engine.fishing;
 
+import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.fishing.hooks.CustomFishingHook;
 import fr.moussax.blightedSMP.engine.fishing.hooks.LavaFishingHook;
@@ -9,12 +10,7 @@ import fr.moussax.blightedSMP.engine.fishing.registry.FishingLootRegistry;
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.ItemType;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
-import fr.moussax.bedrock.text.Messenger;
-import org.bukkit.GameMode;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.Sound;
-import org.bukkit.World;
+import org.bukkit.*;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FishHook;
@@ -96,7 +92,7 @@ public final class FishingListener implements Listener {
         ItemStack voidRod = findFishingRodItem(player, ItemType.VOID_FISHING_ROD);
         if (voidRod != null) {
             if (player.getWorld().getEnvironment() != World.Environment.THE_END) {
-                Messenger.warn(player, "This rod answers only to the void of the End.");
+                Messenger.warn(player, "Gravity is too strong here, cast only in the §dEnd§c.");
                 event.setCancelled(true);
             } else {
                 BlightedPlayer blightedPlayer = BlightedPlayer.get(player);

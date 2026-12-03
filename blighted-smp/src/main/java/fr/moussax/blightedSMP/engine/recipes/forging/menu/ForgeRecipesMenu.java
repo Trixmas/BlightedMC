@@ -1,13 +1,11 @@
 package fr.moussax.blightedSMP.engine.recipes.forging.menu;
 
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.recipes.forging.ForgeRecipe;
 import fr.moussax.blightedSMP.engine.recipes.forging.registry.ForgeRegistry;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.bedrock.ui.menu.Menu;
 import fr.moussax.bedrock.ui.menu.types.PaginatedMenu;
 import fr.moussax.bedrock.utils.ItemBuilder;
-import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
@@ -72,10 +70,8 @@ public final class ForgeRecipesMenu extends PaginatedMenu {
         ItemBuilder builder = new ItemBuilder(recipe.getForgedItem().toItemStack().clone());
         builder.setAmount(recipe.getForgedAmount());
 
-        builder.addLore("", " §7Items required:");
-        for (RecipeIngredient ingredient : recipe.getIngredients()) {
-            builder.addLore(" §8‣ " + Utilities.extractIngredientName(ingredient) + " §8x" + ingredient.getAmount());
-        }
+        builder.addLore("", " §7Ingredients required:");
+        ForgeMenu.appendRequiredIngredients(builder, recipe);
 
         builder.addLore(
                 "",

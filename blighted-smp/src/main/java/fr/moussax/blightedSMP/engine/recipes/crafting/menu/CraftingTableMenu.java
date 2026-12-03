@@ -1,14 +1,14 @@
 package fr.moussax.blightedSMP.engine.recipes.crafting.menu;
 
+import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
+import fr.moussax.bedrock.ui.menu.types.InteractiveMenu;
+import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.engine.player.PlayerItemRecovery;
+import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedRecipe;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedShapedRecipe;
 import fr.moussax.blightedSMP.engine.recipes.crafting.BlightedShapelessRecipe;
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.recipes.crafting.registry.RecipeRegistry;
-import fr.moussax.bedrock.ui.menu.types.InteractiveMenu;
-import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
-import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -18,7 +18,10 @@ import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NonNull;
 
 import java.io.IOException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public final class CraftingTableMenu extends InteractiveMenu {
 
@@ -41,8 +44,8 @@ public final class CraftingTableMenu extends InteractiveMenu {
             slots.remove(slot);
         }
 
-        setItem(25, new ItemBuilder(Material.KNOWLEDGE_BOOK, "§6Crafting Recipes")
-                .addLore("§7A tainted book that holds", "§7secrets of §3Blighted §7items.", "", "§eClick to view!")
+        setItem(25, new ItemBuilder(Material.KNOWLEDGE_BOOK, "§fCrafting Recipes")
+                .addLore("§7A tainted tome recording the", "§7formulas of §3Blighted §7items.", "", "§eClick to view!")
                 .toItemStack(), (clickingPlayer, _) -> new RecipeBookMenu(new CraftingTableMenu()).open(clickingPlayer)
         );
 

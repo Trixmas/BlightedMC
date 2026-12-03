@@ -5,12 +5,19 @@ import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.blightedSMP.engine.recipes.InventoryIngredients;
 import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
+import fr.moussax.blightedSMP.engine.recipes.ShapeEncoder;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import lombok.Getter;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * Defines a recipe for forging a custom item.
@@ -25,7 +32,13 @@ public final class ForgeRecipe {
 
     private final BlightedItem forgedItem;
     private final int forgedAmount;
+    /** Immutable occupied ingredients in row-major order, including repeated occurrences. */
     private final List<RecipeIngredient> ingredients;
+    /**
+     * Immutable occupied grid slots in ascending order, indexed from zero in row-major order.
+     * Empty slots are omitted. Ordered lists use consecutive slots starting at zero.
+     */
+    private final Map<Integer, RecipeIngredient> ingredientSlots;
     private final int fuelCost;
 
     private ForgeRecipe(
@@ -36,7 +49,13 @@ public final class ForgeRecipe {
     ) {
         this.forgedItem = forgedItem;
         this.forgedAmount = forgedAmount;
-        this.ingredients = List.copyOf(ingredients);
+        var slots = new LinkedHashMap<Integer, RecipeIngredient>();
+        for (var slot = 0; slot < ingredients.size(); slot++) {
+            var ingredient = ingredients.get(slot);
+            if (ingredient != null) slots.put(slot, ingredient);
+        }
+        this.ingredientSlots = Collections.unmodifiableMap(slots);
+        this.ingredients = List.copyOf(slots.values());
         this.fuelCost = fuelCost;
     }
 
@@ -75,6 +94,8 @@ public final class ForgeRecipe {
         private final BlightedItem forgedItem;
         private final int forgedAmount;
         private final List<RecipeIngredient> ingredients = new ArrayList<>();
+        private List<String> shape = List.of();
+        private final Map<Character, RecipeIngredient> bindings = new HashMap<>();
         private int fuelCost;
 
         private Builder(BlightedItem forgedItem, int forgedAmount) {
@@ -118,7 +139,7 @@ public final class ForgeRecipe {
          * @return this builder
          */
         public Builder addIngredient(RecipeIngredient ingredient) {
-            this.ingredients.add(ingredient);
+            this.ingredients.add(Objects.requireNonNull(ingredient, "Ingredient cannot be null"));
             return this;
         }
 
@@ -167,6 +188,55 @@ public final class ForgeRecipe {
         }
 
         /**
+         * Defines a display-only 3×3 shape; spaces leave empty slots.
+         * Bindings may be declared before or after the shape. Cannot be combined with list ingredients.
+         * For example: {@code shape(" a ", "aba", " a ").bind('a', Material.BLAZE_ROD, 1).bind('b', Material.BUCKET, 1)}.
+         *
+         * @throws NullPointerException if a row is null
+         */
+        public Builder shape(String firstRow, String secondRow, String thirdRow) {
+            this.shape = List.of(firstRow, secondRow, thirdRow);
+            return this;
+        }
+
+        /**
+         * Assigns an ingredient to each occurrence of a shape symbol, with its quantity per slot.
+         * Rebinding a symbol replaces its previous ingredient. Space is reserved for empty slots.
+         *
+         * @throws NullPointerException if the ingredient is null
+         */
+        public Builder bind(char symbol, RecipeIngredient ingredient) {
+            bindings.put(symbol, Objects.requireNonNull(ingredient, "Bound ingredient cannot be null"));
+            return this;
+        }
+
+        /**
+         * Binds a vanilla material with the required quantity per occurrence of the symbol.
+         * @throws IllegalArgumentException if the amount is not positive
+         * @throws NullPointerException if the material is null
+         */
+        public Builder bind(char symbol, Material material, int amount) {
+            return bind(symbol, RecipeIngredient.of(material, amount));
+        }
+
+        /**
+         * Binds a custom item with the required quantity per occurrence of the symbol.
+         * @throws IllegalArgumentException if the amount is not positive
+         * @throws NullPointerException if the item is null
+         */
+        public Builder bind(char symbol, BlightedItem item, int amount) {
+            return bind(symbol, RecipeIngredient.of(item, amount));
+        }
+
+        /**
+         * Binds a registered custom item with the required quantity per occurrence of the symbol.
+         * @throws IllegalArgumentException if the item is unregistered or the amount is not positive
+         */
+        public Builder bind(char symbol, String itemId, int amount) {
+            return bind(symbol, RecipeIngredient.of(itemId, amount));
+        }
+
+        /**
          * Sets the amount of forge fuel required by the recipe.
          *
          * @param amount required fuel amount
@@ -185,14 +255,55 @@ public final class ForgeRecipe {
          * Builds the configured forge recipe.
          *
          * @return a new immutable forge recipe
+         * @throws IllegalStateException if list ingredients and a shape are mixed, bindings have no
+         *                               shape, rows are not three characters, the shape is empty,
+         *                               a symbol is unbound, or a binding is unused or binds space
          */
         public ForgeRecipe build() {
             return new ForgeRecipe(
                     forgedItem,
                     forgedAmount,
-                    ingredients,
+                    resolveIngredientGrid(),
                     fuelCost
             );
+        }
+
+        private List<RecipeIngredient> resolveIngredientGrid() {
+            if (shape.isEmpty()) {
+                if (!bindings.isEmpty()) {
+                    throw new IllegalStateException("Forge bindings require a shape. Call shape() or use list ingredients.");
+                }
+                return ingredients;
+            }
+            if (!ingredients.isEmpty()) {
+                throw new IllegalStateException("Cannot combine a forge shape with list ingredients. Use bind() for shaped recipes.");
+            }
+
+            var usedSymbols = new HashSet<Character>();
+            for (var row : shape) {
+                if (row.length() != 3) {
+                    throw new IllegalStateException("Forge shape row '" + row + "' must contain exactly three characters.");
+                }
+                for (var symbol : row.toCharArray()) {
+                    if (symbol == ' ') continue;
+                    if (!bindings.containsKey(symbol)) {
+                        throw new IllegalStateException("Forge shape symbol '" + symbol + "' has no ingredient. Call bind() for this symbol.");
+                    }
+                    usedSymbols.add(symbol);
+                }
+            }
+            if (usedSymbols.isEmpty()) {
+                throw new IllegalStateException("Forge shape must contain at least one ingredient symbol.");
+            }
+            for (var symbol : bindings.keySet()) {
+                if (symbol == ' ' || !usedSymbols.contains(symbol)) {
+                    throw new IllegalStateException("Forge binding '" + symbol + "' is unused or reserved for empty slots. Remove this binding.");
+                }
+            }
+
+            var encoder = new ShapeEncoder(shape.getFirst(), shape.get(1), shape.getLast());
+            bindings.forEach(encoder::bindKey);
+            return encoder.encodeCraftingRecipe();
         }
     }
 }

@@ -67,6 +67,22 @@ public class ThermalFuels implements RegistryModule<Consumer<BlightedItem>> {
         plasmaBucket.glow();
         plasmaBucket.preventBucketInteractions();
 
+        BlightedItem ionizedVoidMatter = new BlightedItem("IONIZED_VOIDMATTER", ItemType.UNCATEGORIZED, ItemRarity.RARE, Material.ECHO_SHARD);
+        ionizedVoidMatter.setDisplayName("Ionized Voidmatter");
+        ionizedVoidMatter.addLore(
+                "",
+                " §7Dense matter pulled from the ",
+                " §dEnd's Abyss§7, crackling with",
+                " §7trapped void energy that",
+                " §7stabilizes extreme heat.",
+                "",
+                " &eRight-click to view recipes!",
+                ""
+        );
+        ionizedVoidMatter.glow();
+        ionizedVoidMatter.enableRecipePreview();
+
+        registry.accept(ionizedVoidMatter);
         registry.accept(smolderingEmber);
         registry.accept(blazingBucket);
         registry.accept(magmaBucket);
