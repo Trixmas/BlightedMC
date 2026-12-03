@@ -1,13 +1,20 @@
 package fr.moussax.bedrock.utils;
 
+import com.google.common.collect.LinkedHashMultimap;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import fr.moussax.bedrock.scheduling.PluginContext;
 import fr.moussax.bedrock.utils.debug.Log;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import org.bukkit.*;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.banner.Pattern;
+import org.bukkit.craftbukkit.CraftEquipmentSlot;
+import org.bukkit.craftbukkit.attribute.CraftAttribute;
+import org.bukkit.craftbukkit.attribute.CraftAttributeInstance;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntitySnapshot;
@@ -47,6 +54,11 @@ import java.util.function.Consumer;
  */
 @SuppressWarnings({"UnstableApiUsage", "UnusedReturnValue"})
 public class ItemBuilder {
+
+    private static final double PLAYER_BASE_ATTACK_DAMAGE = 1.0;
+    private static final double PLAYER_BASE_ATTACK_SPEED = 4.0;
+    private static final NamespacedKey BASE_ATTACK_DAMAGE = NamespacedKey.minecraft("base_attack_damage");
+    private static final NamespacedKey BASE_ATTACK_SPEED = NamespacedKey.minecraft("base_attack_speed");
 
     private final ItemStack item;
     private final Map<Enchantment, Integer> enchantments = new HashMap<>();
@@ -589,24 +601,60 @@ public class ItemBuilder {
     /**
      * Adds or replaces an attribute modifier on the item.
      *
-     * <p>If a modifier with the same {@link NamespacedKey} already exists for this attribute,
-     * it will be replaced.</p>
+     * <p>Preserves the item's other modifiers, including inherited material defaults.
+     * Replaces the modifier for this attribute if its {@link NamespacedKey} matches.</p>
      *
      * @param attribute the attribute affected by the modifier
      * @param modifier  the attribute modifier
      * @return this builder
      */
     public ItemBuilder addAttributeModifier(Attribute attribute, AttributeModifier modifier) {
-        if (itemMeta.getAttributeModifiers() != null) {
-            Collection<AttributeModifier> existing = itemMeta.getAttributeModifiers().get(attribute);
-            for (AttributeModifier old : new ArrayList<>(existing)) {
-                if (old.getKey().equals(modifier.getKey())) {
-                    itemMeta.removeAttributeModifier(attribute, old);
-                }
+        Objects.requireNonNull(attribute, "attribute");
+        var key = modifier.getKey();
+        var modifiers = attributeModifiers();
+        modifiers.get(attribute).removeIf(existing -> existing.getKey().equals(key));
+        modifiers.put(attribute, modifier);
+        // ponytail: kept — vanilla armor can share one key across multiple attributes.
+        itemMeta.setAttributeModifiers(modifiers);
+        return this;
+    }
+
+    private LinkedHashMultimap<Attribute, AttributeModifier> attributeModifiers() {
+        var explicit = itemMeta.getAttributeModifiers();
+        if (explicit != null) {
+            return LinkedHashMultimap.create(explicit);
+        }
+
+        var modifiers = LinkedHashMultimap.<Attribute, AttributeModifier>create();
+        // ponytail: kept — Spigot's slot-filtered defaults lose the original slot groups.
+        var source = CraftItemStack.asNMSCopy(item);
+        var current = source.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        if (current.modifiers().isEmpty()) {
+            return modifiers;
+        }
+
+        var defaults = source.getPrototype().getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        for (var entry : defaults.modifiers()) {
+            var attribute = CraftAttribute.minecraftToBukkit(entry.attribute().value());
+            var modifier = CraftAttributeInstance.convert(entry.modifier());
+            var slotGroup = CraftEquipmentSlot.getSlot(entry.slot());
+            modifiers.put(attribute,
+                    new AttributeModifier(modifier.getKey(), modifier.getAmount(), modifier.getOperation(), slotGroup));
+        }
+        return modifiers;
+    }
+
+    private void removeAttributeModifier(Attribute attribute, NamespacedKey key) {
+        var modifiers = itemMeta.getAttributeModifiers(attribute);
+        if (modifiers == null) {
+            return;
+        }
+        for (var modifier : modifiers) {
+            if (modifier.getKey().equals(key)) {
+                itemMeta.removeAttributeModifier(attribute, modifier);
+                return;
             }
         }
-        itemMeta.addAttributeModifier(attribute, modifier);
-        return this;
     }
 
     /**
@@ -624,43 +672,53 @@ public class ItemBuilder {
             AttributeModifier.Operation operation,
             EquipmentSlotGroup slotGroup
     ) {
-        String keyName = attribute.getKeyOrThrow().getKey() + "_" + slotGroup.toString().toLowerCase(Locale.ROOT);
-        NamespacedKey key = new NamespacedKey(PluginContext.get(), keyName);
-        AttributeModifier modifier = new AttributeModifier(key, amount, operation, slotGroup);
+        var key = attributeModifierKey(attribute, slotGroup);
+        var modifier = new AttributeModifier(key, amount, operation, slotGroup);
         return addAttributeModifier(attribute, modifier);
     }
 
-    /**
-     * Sets the item's base attack damage attribute modifier in the main hand.
-     *
-     * <p><b>Note:</b> In Minecraft's Data Component model, entity attack damage is managed via
-     * this attribute modifier rather than {@link #editWeapon(Consumer)}.</p>
-     *
-     * @param damage the attack damage value
-     * @return this builder
-     */
-    public ItemBuilder setAttackDamage(double damage) {
-        return addAttributeModifier(
-                Attribute.ATTACK_DAMAGE,
-                damage,
-                AttributeModifier.Operation.ADD_NUMBER,
-                EquipmentSlotGroup.MAINHAND
-        );
+    private NamespacedKey attributeModifierKey(Attribute attribute, EquipmentSlotGroup slotGroup) {
+        var keyName = attribute.getKeyOrThrow().getKey() + "_" + slotGroup.toString().toLowerCase(Locale.ROOT);
+        return new NamespacedKey(PluginContext.get(), keyName);
     }
 
     /**
-     * Sets the item's attack speed attribute modifier in the main hand.
+     * Sets a vanilla player's main-hand attack damage before other bonuses or combat modifiers.
      *
-     * @param speed the attack speed modifier value
+     * @param damage damage in health points, including the player's base damage
      * @return this builder
+     * @throws IllegalArgumentException if damage is negative or non-finite
+     */
+    public ItemBuilder setAttackDamage(double damage) {
+        return setMainHandAttackAttribute(Attribute.ATTACK_DAMAGE, BASE_ATTACK_DAMAGE, damage, PLAYER_BASE_ATTACK_DAMAGE);
+    }
+
+    /**
+     * Sets a vanilla player's main-hand attack recharge rate before other modifiers.
+     *
+     * @param speed full attack charges per second, including the player's base attack speed
+     * @return this builder
+     * @throws IllegalArgumentException if speed is negative or non-finite
      */
     public ItemBuilder setAttackSpeed(double speed) {
-        return addAttributeModifier(
-                Attribute.ATTACK_SPEED,
-                speed,
-                AttributeModifier.Operation.ADD_NUMBER,
-                EquipmentSlotGroup.MAINHAND
-        );
+        return setMainHandAttackAttribute(Attribute.ATTACK_SPEED, BASE_ATTACK_SPEED, speed, PLAYER_BASE_ATTACK_SPEED);
+    }
+
+    private ItemBuilder setMainHandAttackAttribute(
+            Attribute attribute, NamespacedKey key, double value, double playerBaseValue
+    ) {
+        if (!Double.isFinite(value) || value < 0) {
+            throw new IllegalArgumentException(attribute.getKeyOrThrow() + " must be finite and non-negative: " + value);
+        }
+
+        var slotGroup = EquipmentSlotGroup.MAINHAND;
+        var previousKey = attributeModifierKey(attribute, slotGroup);
+        var modifier = new AttributeModifier(
+                key, value - playerBaseValue, AttributeModifier.Operation.ADD_NUMBER, slotGroup);
+        addAttributeModifier(attribute, modifier);
+        // ponytail: kept — stacks built by the old setter can still carry its plugin key.
+        removeAttributeModifier(attribute, previousKey);
+        return this;
     }
 
     /**
