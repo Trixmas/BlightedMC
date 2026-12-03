@@ -1,8 +1,15 @@
 package fr.moussax.blightedSMP.server;
 
-import fr.moussax.blightedSMP.engine.entities.EntityManager;
 import fr.moussax.bedrock.utils.debug.Log;
-import org.bukkit.*;
+import fr.moussax.blightedSMP.engine.entities.EntityManager;
+import org.bukkit.Chunk;
+import org.bukkit.Difficulty;
+import org.bukkit.GameRule;
+import org.bukkit.World;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -12,21 +19,31 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * Provides static server configuration and startup chunk rehydration routines.
+ * Applies server world settings and rehydrates entities in startup chunks.
+ * Register this listener to configure worlds loaded after plugin enable.
  */
-public final class BlightedServer {
-
-    private BlightedServer() {
-    }
+public final class BlightedServer implements Listener {
 
     /**
-     * Applies default server gamerules and difficulty settings.
+     * Applies hard difficulty and server gamerules to already loaded worlds.
+     * Must run on the main server thread; safe to repeat.
+     *
+     * @param plugin plugin providing access to loaded worlds
      */
-    public static void configureServer() {
-        for (World world : Bukkit.getWorlds()) {
-            world.setDifficulty(Difficulty.HARD);
-            world.setGameRule(GameRule.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
+    public static void configureServer(Plugin plugin) {
+        for (var world : plugin.getServer().getWorlds()) {
+            configureWorld(world);
         }
+    }
+
+    @EventHandler
+    public void onWorldLoad(WorldLoadEvent event) {
+        configureWorld(event.getWorld());
+    }
+
+    private static void configureWorld(World world) {
+        world.setDifficulty(Difficulty.HARD);
+        world.setGameRule(GameRule.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
     }
 
     /**

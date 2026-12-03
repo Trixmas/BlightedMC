@@ -22,6 +22,7 @@ import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.blightedSMP.engine.player.PlayerListener;
 import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
 import fr.moussax.blightedSMP.engine.quest.BlightedQuestListener;
+import fr.moussax.blightedSMP.server.BlightedServer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.PluginManager;
@@ -78,6 +79,7 @@ public final class EventsRegistry {
         pluginManager.registerEvents(new UnsafeAnvilListener(), instance);
         pluginManager.registerEvents(new VanillaRecipeProtectionListener(), instance);
         pluginManager.registerEvents(new BlightedQuestListener(), instance);
+        pluginManager.registerEvents(new BlightedServer(), instance);
 
         for (var ability : ItemRegistry.getOrThrow("BONEMERANG").getAbilities()) {
             if (ability instanceof Listener listener) pluginManager.registerEvents(listener, instance);

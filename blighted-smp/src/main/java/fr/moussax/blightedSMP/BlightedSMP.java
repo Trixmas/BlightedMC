@@ -45,7 +45,7 @@ public final class BlightedSMP extends JavaPlugin {
         PluginContext.bind(this);
 
         Log.info("Plugin", "Initializing BlightedMC plugin...");
-        BlightedServer.configureServer();
+        BlightedServer.configureServer(this);
 
         String config = PluginFiles.CONFIG.getFileName();
         saveResource(config, false);
