@@ -1,30 +1,33 @@
 package fr.moussax.blightedSMP.engine.items.abilities;
 
+import org.jspecify.annotations.NonNull;
+
 /**
- * Tracks an active cooldown for a specific ability execution key and trigger.
+ * Represents a time-bound cooldown associated with an ability key and trigger.
  *
- * @param key                  unique identifier owning this cooldown
- * @param trigger              ability trigger under cooldown
- * @param expirationTimeMillis epoch timestamp in milliseconds when the cooldown expires
+ * @param key                  the ability cooldown identifier
+ * @param trigger              the associated ability trigger
+ * @param expirationTimeMillis the expiration time in milliseconds since the Unix epoch
  */
-public record CooldownEntry(String key, AbilityTrigger trigger, long expirationTimeMillis) {
+public record CooldownEntry(@NonNull String key, @NonNull AbilityTrigger trigger, long expirationTimeMillis) {
 
     /**
-     * Checks whether the cooldown period has elapsed.
+     * Determines whether the cooldown has reached or passed its expiration time.
      *
-     * @return {@code true} if the current time has reached or passed the expiration timestamp, {@code false} otherwise
+     * @return {@code true} if the cooldown has expired
      */
     public boolean isExpired() {
         return System.currentTimeMillis() >= expirationTimeMillis;
     }
 
     /**
-     * Calculates the remaining cooldown duration in seconds.
+     * Returns the remaining cooldown duration relative to the current system time.
      *
-     * @return remaining duration in seconds, or {@code 0.0} if expired
+     * @return the remaining duration in seconds, including fractional seconds,
+     * or {@code 0.0} if expired
      */
     public double getRemainingCooldownTimeInSeconds() {
-        long remainingMillis = expirationTimeMillis - System.currentTimeMillis();
-        return Math.max(0, remainingMillis / 1000.0);
+        var remainingMillis = expirationTimeMillis - System.currentTimeMillis();
+        return Math.max(0.0, remainingMillis / 1000.0);
     }
 }

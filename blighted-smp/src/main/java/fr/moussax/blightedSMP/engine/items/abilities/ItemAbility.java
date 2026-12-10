@@ -1,104 +1,185 @@
 package fr.moussax.blightedSMP.engine.items.abilities;
 
+import fr.moussax.bedrock.ui.actionbar.Actionbar;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
+import org.bukkit.Sound;
 import org.bukkit.event.Event;
+import org.jspecify.annotations.NonNull;
+
+import java.time.Duration;
 
 /**
- * Defines execution logic, lifecycle hooks, and resource requirements for an item ability.
+ * Defines the activation contract, resource requirements, and presentation
+ * metadata of an item ability.
  *
- * @param <T> Bukkit event type that triggers this ability
+ * <p>Resource handling defaults to mana. Abilities using alternative resources
+ * should override the resource validation, consumption, and feedback hooks
+ * consistently.</p>
+ *
+ * @param <T> the Bukkit event type handled by this ability
+ * @see AbilityExecutor
+ * @see AbilityTrigger
  */
 public interface ItemAbility<T extends Event> {
 
     /**
-     * Gets the display name of this ability.
+     * Returns the display name used in ability lore and activation feedback.
      *
-     * @return ability display name
+     * @return the ability display name
      */
-    String getName();
+    @NonNull String getName();
 
     /**
-     * Gets the trigger condition for this ability.
+     * Returns the trigger that determines which events can activate this ability.
      *
-     * @return ability trigger
+     * @return the ability trigger
      */
-    AbilityTrigger getTrigger();
+    @NonNull AbilityTrigger getTrigger();
 
     /**
-     * Executes the ability logic when triggered by an event.
+     * Executes the ability's gameplay logic.
      *
-     * @param event triggering Bukkit event
-     * @return {@code true} if ability execution succeeded, {@code false} otherwise
+     * <p>The returned outcome determines whether resource consumption and
+     * cooldown application should follow.</p>
+     *
+     * @param player the player activating the ability
+     * @param event  the triggering event
+     * @return {@code true} if activation succeeds, {@code false} otherwise
      */
-    boolean triggerAbility(T event);
+    boolean triggerAbility(@NonNull BlightedPlayer player, @NonNull T event);
 
     /**
-     * Gets the cooldown duration applied after triggering this ability.
+     * Returns the base cooldown applied after successful activation.
      *
-     * @return cooldown duration in seconds, defaulting to {@code 0}
+     * @return the cooldown in seconds, or {@code 0.0} for no cooldown
      */
-    default int getCooldownSeconds() {
-        return 0;
+    default double getCooldownSeconds() {
+        return 0.0;
     }
 
     /**
-     * Gets the mana cost required to activate this ability.
+     * Returns the mana required to activate this ability.
      *
-     * @return required mana cost, defaulting to {@code 0}
+     * @return the mana cost, or {@code 0} for no mana requirement
      */
     default int getManaCost() {
         return 0;
     }
 
     /**
-     * Evaluates whether a player meets requirements to trigger this ability.
+     * Evaluates ability-specific activation prerequisites independently
+     * of resource availability.
      *
-     * @param player player context to evaluate
-     * @return {@code true} if the player can activate this ability, {@code false} otherwise
+     * @param player the player attempting activation
+     * @return {@code true} if activation is permitted; defaults to {@code true}
      */
-    default boolean canTrigger(BlightedPlayer player) {
+    default boolean canTrigger(@NonNull BlightedPlayer player) {
         return true;
     }
 
     /**
-     * Called immediately following successful ability execution.
+     * Checks resource availability without consuming resources.
      *
-     * @param player player context that activated the ability
+     * <p>By default, validates the player's mana balance against
+     * {@link #getManaCost()}. Non-positive costs impose no requirement.</p>
+     *
+     * @param player the player attempting activation
+     * @return {@code true} if sufficient resources are available
+     * @see #consumeResources(BlightedPlayer)
      */
-    default void start(BlightedPlayer player) {
+    default boolean hasRequiredResources(@NonNull BlightedPlayer player) {
+        var manaCost = getManaCost();
+        return manaCost <= 0 || player.hasMana(manaCost);
     }
 
     /**
-     * Cleans up active ability effects or background tasks for a player.
+     * Consumes the required resources after successful activation.
      *
-     * @param player player context owning the active ability
+     * <p>The default implementation deducts mana and refreshes the player's
+     * action bar. Non-positive costs are ignored.</p>
+     *
+     * @param player the player paying the resource cost
+     * @see #hasRequiredResources(BlightedPlayer)
      */
-    default void stop(BlightedPlayer player) {
+    default void consumeResources(@NonNull BlightedPlayer player) {
+        var manaCost = getManaCost();
+        if (manaCost > 0) {
+            player.consumeMana(manaCost);
+            Actionbar.update(player.getPlayer());
+        }
     }
 
     /**
-     * Determines whether the triggering Bukkit event should be cancelled.
+     * Provides feedback when activation fails due to insufficient resources.
      *
-     * @param success outcome returned by {@link #triggerAbility(Event)}
-     * @return {@code true} to cancel the triggering event, {@code false} to allow normal resolution
+     * <p>By default, plays an error sound and displays a mana warning
+     * for two seconds.</p>
+     *
+     * @param player the player lacking the required resources
+     * @see #hasRequiredResources(BlightedPlayer)
+     */
+    default void onInsufficientResources(@NonNull BlightedPlayer player) {
+        var bukkitPlayer = player.getPlayer();
+        bukkitPlayer.playSound(bukkitPlayer.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.5f);
+        Actionbar.sendSlotAlert(bukkitPlayer, PlayerHudManager.SECTION_MANA, "§c§lNOT ENOUGH MANA", Duration.ofSeconds(2));
+    }
+
+    /**
+     * Controls whether successful activation displays a cast confirmation.
+     *
+     * @return {@code true} to display the confirmation; defaults to whether
+     * the mana cost is positive
+     * @see #getCastMessage()
+     */
+    default boolean showCastMessage() {
+        return getManaCost() > 0;
+    }
+
+    /**
+     * Returns the formatted action bar message for successful activation.
+     *
+     * <p>Override alongside {@link #showCastMessage()} when using
+     * alternative resources or custom activation feedback.</p>
+     *
+     * @return the formatted cast confirmation
+     */
+    default @NonNull String getCastMessage() {
+        return "§b-" + getManaCost() + " Mana (§6" + getName() + "§b)";
+    }
+
+    /**
+     * Determines whether the triggering event should be cancelled
+     * based on the activation outcome.
+     *
+     * <p>By default, requests cancellation regardless of whether
+     * activation succeeds or fails.</p>
+     *
+     * @param success the outcome returned by {@link #triggerAbility(BlightedPlayer, Event)}
+     * @return {@code true} to request event cancellation
      */
     default boolean cancelEvent(boolean success) {
         return true;
     }
 
     /**
-     * Gets description lines for item tooltip lore display.
+     * Returns the description lines rendered in the item's ability lore.
      *
-     * @return array of description lore lines
+     * <p>Empty strings represent visual separators. The ability header,
+     * mana cost, and cooldown are rendered separately.</p>
+     *
+     * @return the ordered description lines; empty by default
      */
     default String[] getDescription() {
         return new String[0];
     }
 
     /**
-     * Determines whether this ability should be rendered in item tooltip lore.
+     * Controls whether this ability appears in the item's lore.
      *
-     * @return {@code true} if ability lore should be rendered, {@code false} to suppress it
+     * <p>Suppressing lore does not disable ability activation.</p>
+     *
+     * @return {@code true} to render the ability; defaults to {@code true}
      */
     default boolean hasLore() {
         return true;
