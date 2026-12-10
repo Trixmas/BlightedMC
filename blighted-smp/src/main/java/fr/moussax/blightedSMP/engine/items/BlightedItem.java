@@ -1,23 +1,26 @@
 package fr.moussax.blightedSMP.engine.items;
 
 import fr.moussax.bedrock.ui.menu.Menu;
+import fr.moussax.bedrock.utils.ColorUtils;
 import fr.moussax.bedrock.utils.ItemBuilder;
-import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityExecutor;
 import fr.moussax.blightedSMP.engine.items.abilities.FullSetBonus;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
 import fr.moussax.blightedSMP.engine.items.lore.ItemLoreRenderer;
-import fr.moussax.blightedSMP.engine.recipes.RecipePreviewManager;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.RecipePreviewManager;
 import lombok.Getter;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
+import org.bukkit.inventory.EquipmentSlotGroup;
+import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -27,207 +30,206 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Custom item definition with persistent identity, rarity, abilities, and restriction rules.
+ * Mutable definition of a custom BlightedSMP item, including its identity, rarity,
+ * abilities and restriction flags.
  *
- * <p>Extends {@link ItemBuilder} to provide fluent construction while integrating with the
- * BlightedMC item system (ability execution, set bonuses, restriction rules, and recipe previews).
- * Built stacks are marked with persistent metadata keys {@link #BLIGHTED_ID_KEY} and
- * {@link #BLIGHTED_RARITY_KEY}.</p>
+ * <p>Stack configuration is delegated to an internal {@link ItemBuilder}. Use
+ * {@link #editItem(Consumer)} for metadata or components not exposed directly by
+ * this class. Domain identity and rendered lore are applied when {@link #toItemStack()}
+ * creates an independent stack snapshot.</p>
+ *
+ * <p>Definitions are mutable and not thread-safe. Updating a definition does not
+ * rewrite previously built stacks, although registry-based lookups can observe
+ * the updated definition.</p>
  */
-public class BlightedItem extends ItemBuilder implements Supplier<ItemStack> {
+public class BlightedItem implements Supplier<ItemStack> {
 
-    public static final NamespacedKey BLIGHTED_ID_KEY = BlightedSMP.getInstance() != null
-            ? new NamespacedKey(BlightedSMP.getInstance(), "blighted_id")
-            : NamespacedKey.fromString("blightedsmp:blighted_id");
-    public static final NamespacedKey BLIGHTED_RARITY_KEY = BlightedSMP.getInstance() != null
-            ? new NamespacedKey(BlightedSMP.getInstance(), "blighted_rarity")
-            : NamespacedKey.fromString("blightedsmp:blighted_rarity");
-    public static final NamespacedKey BLIGHTED_SOULBOUND_KEY = BlightedSMP.getInstance() != null
-            ? new NamespacedKey(BlightedSMP.getInstance(), "blighted_soulbound")
-            : NamespacedKey.fromString("blightedsmp:blighted_soulbound");
+    /**
+     * Persistent string key identifying the registered item definition.
+     */
+    public static final NamespacedKey BLIGHTED_ID_KEY = Objects.requireNonNull(NamespacedKey.fromString("blightedsmp:blighted_id"));
+    /**
+     * Persistent string key storing the domain rarity enum name.
+     */
+    public static final NamespacedKey BLIGHTED_RARITY_KEY = Objects.requireNonNull(NamespacedKey.fromString("blightedsmp:blighted_rarity"));
+    /**
+     * Persistent boolean key storing an explicit soulbound state.
+     */
+    public static final NamespacedKey BLIGHTED_SOULBOUND_KEY = Objects.requireNonNull(NamespacedKey.fromString("blightedsmp:blighted_soulbound"));
 
+    /**
+     * Registry identifier stamped onto built stacks.
+     */
     @Getter
     private final String itemId;
+    /**
+     * Domain rarity used for identity metadata and presentation.
+     */
     @Getter
     private final ItemRarity itemRarity;
+    /**
+     * Domain item classification, independent of the Bukkit material.
+     */
     @Getter
     private final ItemType itemType;
+    private final ItemBuilder itemBuilder;
+
+    /**
+     * Configured full-set bonus, or {@code null} if none is assigned.
+     */
     @Getter
-    private FullSetBonus fullSetBonus;
-    @Getter
+    private @Nullable FullSetBonus fullSetBonus;
     private final List<ItemAbility<? extends Event>> abilities = new ArrayList<>();
-    @Getter
     private final Set<ItemRestriction> restrictions = EnumSet.noneOf(ItemRestriction.class);
-    @Getter
-    private final List<String> description = new ArrayList<>();
-    @Getter
     private final List<String> customLoreLines = new ArrayList<>();
+    /**
+     * Whether recipe preview support is enabled for this definition.
+     */
     @Getter
     private boolean recipePreviewEnabled = false;
+    /**
+     * Whether rendered lore includes a spacer before the rarity footer.
+     */
     @Getter
     private boolean spacedRarity = true;
+    /**
+     * Whether this definition is configured as soulbound.
+     */
     @Getter
     private boolean soulbound = false;
+    /**
+     * Configured consumption callback, or {@code null} if absent.
+     */
     @Getter
-    private ItemConsumeHandler consumeHandler;
+    private @Nullable ItemConsumeHandler consumeHandler;
 
     /**
-     * Constructs a custom item definition from a base material.
+     * Creates a definition backed by a new stack of the specified material.
      *
-     * @param itemId   unique item identifier
-     * @param type     item category
-     * @param rarity   item rarity
-     * @param material base material
+     * @param itemId   the registry identifier
+     * @param type     the domain item type
+     * @param rarity   the domain rarity
+     * @param material the base material
      */
     public BlightedItem(@NonNull String itemId, @NonNull ItemType type, @NonNull ItemRarity rarity, @NonNull Material material) {
-        super(material);
-        this.itemId = Objects.requireNonNull(itemId, "itemId cannot be null");
-        this.itemType = Objects.requireNonNull(type, "itemType cannot be null");
-        this.itemRarity = Objects.requireNonNull(rarity, "itemRarity cannot be null");
+        this(itemId, type, rarity, new ItemBuilder(material));
     }
 
     /**
-     * Constructs a custom item definition from an existing item stack.
+     * Creates a definition from an independent copy of an existing stack.
      *
-     * @param itemId    unique item identifier
-     * @param type      item category
-     * @param rarity    item rarity
-     * @param itemStack base item stack
+     * <p>The source stack is not modified. Domain identity, type and rarity are supplied
+     * explicitly rather than resolved from its metadata.</p>
+     *
+     * @param itemId    the registry identifier
+     * @param type      the domain item type
+     * @param rarity    the domain rarity
+     * @param itemStack the source stack
      */
     public BlightedItem(@NonNull String itemId, @NonNull ItemType type, @NonNull ItemRarity rarity, @NonNull ItemStack itemStack) {
-        super(itemStack);
+        this(itemId, type, rarity, new ItemBuilder(itemStack));
+    }
+
+    private BlightedItem(@NonNull String itemId, @NonNull ItemType type, @NonNull ItemRarity rarity, @NonNull ItemBuilder itemBuilder) {
         this.itemId = Objects.requireNonNull(itemId, "itemId cannot be null");
         this.itemType = Objects.requireNonNull(type, "itemType cannot be null");
         this.itemRarity = Objects.requireNonNull(rarity, "itemRarity cannot be null");
+        this.itemBuilder = itemBuilder;
     }
 
     /**
-     * Sets description lines describing this item.
+     * Returns a read-only, live view of registered abilities in insertion order. Subsequent
+     * additions are visible through this view.
      *
-     * @param lines description lines
-     * @return this item instance for method chaining
+     * @return the registered abilities
      */
-    public BlightedItem description(String... lines) {
-        this.description.clear();
-        Collections.addAll(this.description, lines);
+    public List<ItemAbility<? extends Event>> getAbilities() {
+        return Collections.unmodifiableList(abilities);
+    }
+
+    /**
+     * Returns a read-only, live view of the configured restriction flags.
+     *
+     * @return the configured restrictions
+     */
+    public Set<ItemRestriction> getRestrictions() {
+        return Collections.unmodifiableSet(restrictions);
+    }
+
+    /**
+     * Returns a read-only, live view of custom lore lines, excluding generated lore sections.
+     *
+     * @return the custom lore lines
+     */
+    public List<String> getCustomLoreLines() {
+        return Collections.unmodifiableList(customLoreLines);
+    }
+
+    /**
+     * Configures the underlying stack through its mutable {@link ItemBuilder}.
+     *
+     * <p>The callback executes immediately. Its changes persist on this definition; no rollback is
+     * performed if it throws. Domain metadata and rendered lore are applied separately by {@link
+     * #toItemStack()}.</p>
+     *
+     * @param action the builder configuration callback
+     * @return this item
+     */
+    public BlightedItem editItem(@NonNull Consumer<ItemBuilder> action) {
+        Objects.requireNonNull(action, "action cannot be null").accept(itemBuilder);
         return this;
     }
 
     /**
-     * Adds an ability to this item.
+     * Replaces the display name, prefixing it with the configured rarity color before
+     * colorization.
      *
-     * @param ability ability to add
-     * @return this item instance for method chaining
+     * @param displayName the name before the rarity prefix
+     * @return this item
      */
-    public BlightedItem addAbility(ItemAbility<? extends Event> ability) {
-        if (ability != null) {
-            this.abilities.add(ability);
+    public BlightedItem setDisplayName(@NonNull String displayName) {
+        itemBuilder.setDisplayName(itemRarity.getColorPrefix() + displayName);
+        return this;
+    }
+
+    /**
+     * Appends custom lore lines in order. A null or empty list leaves the definition unchanged.
+     * Lore is rendered when a stack is built.
+     *
+     * @param lines the lines to append, or {@code null}
+     * @return this item
+     */
+    public BlightedItem addLore(@Nullable List<String> lines) {
+        if (lines != null && !lines.isEmpty()) {
+            this.customLoreLines.addAll(lines);
         }
         return this;
     }
 
-    @SafeVarargs
-    public final BlightedItem addAbilities(ItemAbility<? extends Event>... abilities) {
-        for (ItemAbility<? extends Event> ability : abilities) {
-            addAbility(ability);
-        }
-        return this;
-    }
-
     /**
-     * Sets the full-set bonus for this item.
+     * Appends custom lore lines in argument order. A null array leaves the definition unchanged.
      *
-     * @param fullSetBonus set bonus to assign, or {@code null} to remove
-     * @return this item instance for method chaining
+     * @param lines the lines to append
+     * @return this item
      */
-    public BlightedItem setFullSetBonus(FullSetBonus fullSetBonus) {
-        this.fullSetBonus = fullSetBonus;
-        return this;
-    }
-
-    /**
-     * Registers a behavioral restriction flag for this item.
-     *
-     * @param restriction restriction to add
-     * @return this item instance for method chaining
-     */
-    public BlightedItem addRestriction(@NonNull ItemRestriction restriction) {
-        this.restrictions.add(Objects.requireNonNull(restriction, "restriction cannot be null"));
-        return this;
-    }
-
-    /**
-     * Checks if this item has the given restriction flag.
-     *
-     * @param restriction restriction to check
-     * @return {@code true} if restricted, {@code false} otherwise
-     */
-    public boolean hasRestriction(@NonNull ItemRestriction restriction) {
-        return this.restrictions.contains(restriction);
-    }
-
-    public BlightedItem preventPlacement() {
-        return addRestriction(ItemRestriction.PREVENT_PLACEMENT);
-    }
-
-    public BlightedItem preventConsume() {
-        return addRestriction(ItemRestriction.PREVENT_CONSUMPTION);
-    }
-
-    public BlightedItem preventProjectileLaunch() {
-        return addRestriction(ItemRestriction.PREVENT_PROJECTILE_LAUNCH);
-    }
-
-    public BlightedItem preventBucketInteractions() {
-        return addRestriction(ItemRestriction.PREVENT_BUCKET_INTERACTIONS);
-    }
-
-    public BlightedItem preventDrop() {
-        return addRestriction(ItemRestriction.PREVENT_DROP);
-    }
-
-    public BlightedItem preventInteraction() {
-        return addRestriction(ItemRestriction.PREVENT_INTERACTION);
-    }
-
-    /**
-     * Marks this item as soulbound, preventing it from being dropped and preserving it across player deaths.
-     *
-     * @return this item instance for method chaining
-     */
-    public BlightedItem soulbound() {
-        this.soulbound = true;
-        preventDrop();
-        return this;
-    }
-
-    /**
-     * Removes the soulbound restriction from this item.
-     *
-     * @return this item instance for method chaining
-     */
-    public BlightedItem unbind() {
-        this.soulbound = false;
-        this.restrictions.remove(ItemRestriction.PREVENT_DROP);
-        return this;
-    }
-
-    /**
-     * Appends custom lore lines to this item.
-     *
-     * @param lines lore lines
-     * @return this item instance for method chaining
-     */
-    @Override
     public BlightedItem addLore(String... lines) {
-        Collections.addAll(this.customLoreLines, lines);
+        return lines != null ? addLore(Arrays.asList(lines)) : this;
+    }
+
+    /**
+     * Removes all custom lore lines. Generated lore, including the rarity footer, is not removed.
+     *
+     * @return this item
+     */
+    public BlightedItem clearLore() {
+        this.customLoreLines.clear();
         return this;
     }
 
     /**
-     * Configures the item lore footer to sit flush against the preceding line without an empty spacer line.
+     * Omits the spacer line immediately before the generated rarity footer.
      *
-     * @return this item instance for method chaining
+     * @return this item
      */
     public BlightedItem flushRarity() {
         this.spacedRarity = false;
@@ -235,9 +237,9 @@ public class BlightedItem extends ItemBuilder implements Supplier<ItemStack> {
     }
 
     /**
-     * Configures the item lore footer to include an empty spacer line before the rarity tag.
+     * Includes a spacer line before the generated rarity footer. This is the default.
      *
-     * @return this item instance for method chaining
+     * @return this item
      */
     public BlightedItem spacedRarity() {
         this.spacedRarity = true;
@@ -245,73 +247,360 @@ public class BlightedItem extends ItemBuilder implements Supplier<ItemStack> {
     }
 
     /**
-     * Enables recipe preview support for this item.
+     * Forces the enchantment glint without adding an enchantment.
+     *
+     * @return this item
+     */
+    public BlightedItem glow() {
+        itemBuilder.glow();
+        return this;
+    }
+
+    /**
+     * Prevents normal durability loss by enabling the unbreakable metadata flag.
+     *
+     * @return this item
+     */
+    public BlightedItem unbreakable() {
+        itemBuilder.unbreakable();
+        return this;
+    }
+
+    /**
+     * Overrides the maximum stack size to one. Does not explicitly change the existing stack
+     * amount.
+     *
+     * @return this item
+     */
+    public BlightedItem unstackable() {
+        itemBuilder.unstackable();
+        return this;
+    }
+
+    /**
+     * Sets the damage resistance tag to fire damage.
+     *
+     * @return this item
+     */
+    public BlightedItem fireResistant() {
+        itemBuilder.fireResistant();
+        return this;
+    }
+
+    /**
+     * Adds all available {@link ItemFlag} values. Does not disable the tooltip itself.
+     *
+     * @return this item
+     */
+    public BlightedItem hideAllFlags() {
+        itemBuilder.hideAllFlags();
+        return this;
+    }
+
+    /**
+     * Adds the specified tooltip flags without removing existing flags.
+     *
+     * @param flags the flags to add
+     * @return this item
+     */
+    public BlightedItem addItemFlag(ItemFlag... flags) {
+        itemBuilder.addItemFlag(flags);
+        return this;
+    }
+
+    /**
+     * Sets the resource-pack item model identifier independently of the domain item type.
+     *
+     * @param itemModel the model key, or {@code null} to clear the override
+     * @return this item
+     */
+    public BlightedItem setItemModel(@Nullable NamespacedKey itemModel) {
+        itemBuilder.setItemModel(itemModel);
+        return this;
+    }
+
+    /**
+     * Sets the custom model data float list to a single value converted from the supplied integer.
+     *
+     * @param data the model data value, or {@code null} to clear the component
+     * @return this item
+     */
+    public BlightedItem setCustomModelData(@Nullable Integer data) {
+        itemBuilder.setCustomModelData(data);
+        return this;
+    }
+
+    /**
+     * Sets the resource-pack tooltip style override.
+     *
+     * @param tooltipStyle the style key, or {@code null} to clear the override
+     * @return this item
+     */
+    public BlightedItem setTooltipStyle(@Nullable NamespacedKey tooltipStyle) {
+        itemBuilder.setTooltipStyle(tooltipStyle);
+        return this;
+    }
+
+    /**
+     * Adds or replaces an enchantment, bypassing normal level restrictions. Enchanted books
+     * receive stored enchantments.
+     *
+     * @param enchantment the enchantment to apply
+     * @param level       the enchantment level
+     * @return this item
+     */
+    public BlightedItem addEnchantment(@NonNull Enchantment enchantment, int level) {
+        itemBuilder.addEnchantment(enchantment, level);
+        return this;
+    }
+
+    /**
+     * Sets the main-hand attack damage for a vanilla player before other bonuses or combat
+     * modifiers.
+     *
+     * @param damage total damage in health points, including the player's base damage
+     * @return this item
+     * @throws IllegalArgumentException if the value is negative or non-finite
+     */
+    public BlightedItem setAttackDamage(double damage) {
+        itemBuilder.setAttackDamage(damage);
+        return this;
+    }
+
+    /**
+     * Sets the main-hand attack recharge rate for a vanilla player before other modifiers.
+     *
+     * @param speed full attack charges per second, including the player's base attack speed
+     * @return this item
+     * @throws IllegalArgumentException if the value is negative or non-finite
+     */
+    public BlightedItem setAttackSpeed(double speed) {
+        itemBuilder.setAttackSpeed(speed);
+        return this;
+    }
+
+    /**
+     * Adds an additive attribute modifier using a deterministic key. Repeated calls for the same
+     * attribute and slot group replace the previous modifier rather than accumulate it.
+     *
+     * @param attribute the attribute to modify
+     * @param amount    the additive amount in the attribute's native units
+     * @param slotGroup the equipment slots where the modifier applies
+     * @return this item
+     */
+    public BlightedItem addAttribute(@NonNull Attribute attribute, double amount, @NonNull EquipmentSlotGroup slotGroup) {
+        itemBuilder.addAttribute(attribute, amount, slotGroup);
+        return this;
+    }
+
+    /**
+     * Adds or replaces a modifier for the specified attribute. A matching modifier key replaces
+     * the existing entry for that attribute; other modifiers are preserved.
+     *
+     * @param attribute the attribute to modify
+     * @param modifier  the modifier to apply
+     * @return this item
+     */
+    public BlightedItem addAttributeModifier(@NonNull Attribute attribute, @NonNull AttributeModifier modifier) {
+        itemBuilder.addAttributeModifier(attribute, modifier);
+        return this;
+    }
+
+    /**
+     * Appends an ability to the definition. Null abilities are ignored; duplicate registrations
+     * are not deduplicated.
+     *
+     * @param ability the ability to register, or {@code null}
+     * @return this item
+     */
+    public BlightedItem addAbility(@Nullable ItemAbility<? extends Event> ability) {
+        if (ability != null) {
+            this.abilities.add(ability);
+        }
+        return this;
+    }
+
+    /**
+     * Appends abilities in argument order. Null entries are ignored; duplicate registrations are
+     * retained.
+     *
+     * @param abilities the abilities to register
+     * @return this item
+     */
+    @SafeVarargs
+    public final BlightedItem addAbilities(ItemAbility<? extends Event>... abilities) {
+        for (var ability : abilities) {
+            addAbility(ability);
+        }
+        return this;
+    }
+
+    /**
+     * Replaces the configured full-set bonus. Only one bonus is stored per definition.
+     *
+     * @param fullSetBonus the bonus to assign, or {@code null} to remove it
+     * @return this item
+     */
+    public BlightedItem setFullSetBonus(@Nullable FullSetBonus fullSetBonus) {
+        this.fullSetBonus = fullSetBonus;
+        return this;
+    }
+
+    /**
+     * Registers a restriction flag for enforcement by the item system. Adding an existing flag has
+     * no effect.
+     *
+     * @param restriction the restriction to register
+     * @return this item
+     */
+    public BlightedItem addRestriction(@NonNull ItemRestriction restriction) {
+        this.restrictions.add(Objects.requireNonNull(restriction, "restriction cannot be null"));
+        return this;
+    }
+
+    /**
+     * Tests whether a restriction flag is registered on this definition.
+     *
+     * @param restriction the restriction to test
+     * @return {@code true} if registered; otherwise {@code false}
+     */
+    public boolean hasRestriction(@NonNull ItemRestriction restriction) {
+        return this.restrictions.contains(restriction);
+    }
+
+    /**
+     * Registers the restriction against block placement. Enforcement is handled by the item
+     * system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventPlacement() {
+        return addRestriction(ItemRestriction.PREVENT_PLACEMENT);
+    }
+
+    /**
+     * Registers the restriction against consumption. Enforcement is handled by the item system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventConsume() {
+        return addRestriction(ItemRestriction.PREVENT_CONSUMPTION);
+    }
+
+    /**
+     * Registers the restriction against projectile launch. Enforcement is handled by the item
+     * system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventProjectileLaunch() {
+        return addRestriction(ItemRestriction.PREVENT_PROJECTILE_LAUNCH);
+    }
+
+    /**
+     * Registers the restriction against bucket interactions. Enforcement is handled by the item
+     * system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventBucketInteractions() {
+        return addRestriction(ItemRestriction.PREVENT_BUCKET_INTERACTIONS);
+    }
+
+    /**
+     * Registers the restriction against dropping. Enforcement is handled by the item system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventDrop() {
+        return addRestriction(ItemRestriction.PREVENT_DROP);
+    }
+
+    /**
+     * Registers the restriction against interaction. Enforcement is handled by the item system.
+     *
+     * @return this item
+     */
+    public BlightedItem preventInteraction() {
+        return addRestriction(ItemRestriction.PREVENT_INTERACTION);
+    }
+
+    /**
+     * Marks the definition as soulbound and registers the drop restriction.
+     *
+     * <p>Newly built stacks receive the soulbound marker. Previously built stacks are not
+     * modified.</p>
+     *
+     * @return this item
+     */
+    public BlightedItem soulbound() {
+        this.soulbound = true;
+        return preventDrop();
+    }
+
+    /**
+     * Clears the definition's soulbound state and removes the drop restriction, even if it was
+     * registered independently.
+     *
+     * <p>Previously built stacks are not modified. An existing soulbound marker on the underlying
+     * stack is not explicitly removed by this operation.</p>
+     *
+     * @return this item
+     */
+    public BlightedItem unbind() {
+        this.soulbound = false;
+        this.restrictions.remove(ItemRestriction.PREVENT_DROP);
+        itemBuilder.removePersistentData(BLIGHTED_SOULBOUND_KEY);
+        return this;
+    }
+
+    /**
+     * Returns the item's current display name, including any applied formatting codes.
+     *
+     * @return the formatted display name
+     * @see #setDisplayName(String)
+     */
+    public String getDisplayName() {
+        return itemBuilder.getDisplayName();
+    }
+
+    /**
+     * Enables recipe preview support on this definition. Repeated calls have no additional effect.
      */
     public void enableRecipePreview() {
         this.recipePreviewEnabled = true;
     }
 
     /**
-     * Opens the recipe preview interface for a player.
+     * Requests a recipe preview through {@link RecipePreviewManager}.
      *
-     * @param player     player viewing the preview
-     * @param parentMenu parent menu to return to, or {@code null} for no parent
-     * @return {@code true} if the preview opened successfully, {@code false} otherwise
+     * @param player     the player viewing the preview
+     * @param parentMenu the menu to return to, or {@code null} for no parent
+     * @return {@code true} if the preview opens successfully; otherwise {@code false}
      */
     public boolean openRecipePreview(@NonNull Player player, @Nullable Menu parentMenu) {
         return RecipePreviewManager.openPreview(player, this, parentMenu);
     }
 
     /**
-     * Opens the recipe preview interface for a player without a parent menu.
+     * Requests a recipe preview without a parent menu.
      *
-     * @param player player viewing the preview
-     * @return {@code true} if the preview opened successfully, {@code false} otherwise
+     * @param player the player viewing the preview
+     * @return {@code true} if the preview opens successfully; otherwise {@code false}
      */
     public boolean openRecipePreview(@NonNull Player player) {
         return openRecipePreview(player, null);
     }
 
     /**
-     * Sets the item display name, prefixing it with the rarity color code.
+     * Dispatches every registered ability whose trigger matches the supplied event, in
+     * registration order. Execution is delegated to {@link AbilityExecutor}.
      *
-     * @param displayName new display name
-     * @return this item builder instance
+     * @param blightedPlayer the player context for execution
+     * @param event          the triggering event
      */
-    @Override
-    public BlightedItem setDisplayName(@NonNull String displayName) {
-        super.setDisplayName(itemRarity.getColorPrefix() + displayName);
-        return this;
-    }
-
-    /**
-     * Resolves the registered custom item definition corresponding to an item stack safely.
-     *
-     * @param itemStack item stack to inspect
-     * @return registered custom item definition, or {@code null} if stack is non-custom or unregistered
-     */
-    @Nullable
-    public static BlightedItem fromItemStack(@Nullable ItemStack itemStack) {
-        if (itemStack == null || itemStack.getType().isAir()) return null;
-
-        ItemMeta itemMeta = itemStack.getItemMeta();
-        if (itemMeta == null) return null;
-
-        PersistentDataContainer container = itemMeta.getPersistentDataContainer();
-        String itemId = container.get(BLIGHTED_ID_KEY, PersistentDataType.STRING);
-        if (itemId == null) return null;
-
-        return ItemRegistry.get(itemId);
-    }
-
-    /**
-     * Triggers active abilities on this item that match a triggering event.
-     *
-     * @param blightedPlayer player context executing the ability
-     * @param event          triggering event
-     */
-    @SuppressWarnings("unchecked") // Each ability declares the event type associated with its trigger.
-    public void triggerAbilities(BlightedPlayer blightedPlayer, Event event) {
+    @SuppressWarnings("unchecked")
+    public void triggerAbilities(@NonNull BlightedPlayer blightedPlayer, @NonNull Event event) {
         for (var ability : abilities) {
             if (ability.getTrigger().matches(event)) {
                 AbilityExecutor.execute((ItemAbility<Event>) ability, blightedPlayer, event);
@@ -320,86 +609,123 @@ public class BlightedItem extends ItemBuilder implements Supplier<ItemStack> {
     }
 
     /**
-     * Registers an item consume handler receiving both the player and item stack.
+     * Replaces the consume callback with one that receives both the player and consumed stack.
      *
-     * @param consumeHandler consume handler callback
-     * @return this item instance for method chaining
+     * @param consumeHandler the callback, or {@code null} to remove it
+     * @return this item
      */
-    public BlightedItem onConsume(ItemConsumeHandler consumeHandler) {
+    public BlightedItem onConsume(@Nullable ItemConsumeHandler consumeHandler) {
         this.consumeHandler = consumeHandler;
         return this;
     }
 
     /**
-     * Registers a simple consume handler receiving the consuming player.
+     * Replaces the consume callback with one that receives only the player. The consumed stack is
+     * ignored.
      *
-     * @param consumeHandler consume callback receiving the player
+     * @param consumeHandler the player-only callback
+     * @return this item
      */
-    public void onConsume(Consumer<Player> consumeHandler) {
+    public BlightedItem onConsume(@NonNull Consumer<Player> consumeHandler) {
         this.consumeHandler = (player, _) -> consumeHandler.accept(player);
+        return this;
     }
 
     /**
-     * Evaluates whether this item is classified as equippable gear (weapon, armor, or tool).
+     * Classifies equipment by domain category rather than Bukkit material or equippable metadata.
      *
-     * @return {@code true} if equippable equipment, {@code false} otherwise
+     * @return {@code true} for armor, melee weapons, ranged weapons or tools; otherwise {@code false}
      */
     public boolean isEquipment() {
-        if (itemType == null || itemType.getCategory() == null) return false;
-        return switch (itemType.getCategory()) {
+        var category = itemType.getCategory();
+        if (category == null) return false;
+        return switch (category) {
             case ARMOR, MELEE_WEAPON, RANGE_WEAPON, TOOLS -> true;
             default -> false;
         };
     }
 
     /**
-     * Checks if the given item stack is marked as soulbound.
+     * Resolves the registered definition using the stack's persistent item identifier.
      *
-     * @param itemStack item stack to check
-     * @return {@code true} if marked as soulbound, {@code false} otherwise
-     */
-     public static boolean isSoulbound(@Nullable ItemStack itemStack) {
-         if (itemStack == null || itemStack.getType().isAir()) return false;
-         ItemMeta itemMeta = itemStack.getItemMeta();
-         if (itemMeta == null) return false;
-         PersistentDataContainer container = itemMeta.getPersistentDataContainer();
-         if (container.has(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN)) {
-             return Boolean.TRUE.equals(container.get(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN));
-         }
-         if (container.has(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BYTE)) {
-             Byte byteValue = container.get(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BYTE);
-             return byteValue != null && byteValue == 1;
-         }
-         BlightedItem blighted = fromItemStack(itemStack);
-         return blighted != null && blighted.isSoulbound();
-     }
-
-    /**
-     * Builds the item stack, applies metadata, renders canonical lore, and returns an independent clone.
+     * <p>Returns the registry definition, not a reconstruction of the stack or a defensive copy.
+     * Rarity and other stack metadata do not participate in lookup.</p>
      *
-     * @return configured, pristine item stack
+     * @param itemStack the stack to inspect, or {@code null}
+     * @return the registered definition, or {@code null} for absent, air, unmarked or unregistered stacks
      */
-    @Override
-    public ItemStack toItemStack() {
-        setPersistentData(BLIGHTED_ID_KEY, PersistentDataType.STRING, itemId);
-        setPersistentData(BLIGHTED_RARITY_KEY, PersistentDataType.STRING, itemRarity.name());
-        if (soulbound) {
-            setPersistentData(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN, true);
-        }
+    @Nullable
+    public static BlightedItem fromItemStack(@Nullable ItemStack itemStack) {
+        if (itemStack == null || itemStack.getType().isAir()) return null;
 
-        List<String> renderedLore = ItemLoreRenderer.render(this);
-        super.setLore(renderedLore);
+        var itemMeta = itemStack.getItemMeta();
+        if (itemMeta == null) return null;
 
-        return super.toItemStack().clone();
+        var itemId = itemMeta.getPersistentDataContainer().get(BLIGHTED_ID_KEY, PersistentDataType.STRING);
+        return itemId != null ? ItemRegistry.get(itemId) : null;
     }
 
     /**
-     * Creates an item stack instance by delegating to {@link #toItemStack()}.
+     * Tests the stack's soulbound state.
      *
-     * @return newly built item stack
+     * <p>An explicit boolean marker takes precedence over the registered definition, including
+     * when its value is false. If no such marker exists, falls back to the definition resolved by
+     * {@link #fromItemStack(ItemStack)}.</p>
+     *
+     * @param itemStack the stack to inspect, or {@code null}
+     * @return {@code true} if soulbound; otherwise {@code false}
+     */
+    public static boolean isSoulbound(@Nullable ItemStack itemStack) {
+        if (itemStack == null || itemStack.getType().isAir()) return false;
+        var itemMeta = itemStack.getItemMeta();
+        if (itemMeta == null) return false;
+
+        var container = itemMeta.getPersistentDataContainer();
+        if (container.has(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN)) {
+            return Boolean.TRUE.equals(container.get(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN));
+        }
+
+        var blighted = fromItemStack(itemStack);
+        return blighted != null && blighted.isSoulbound();
+    }
+
+    /**
+     * Builds an independent stack snapshot with the current configuration.
+     *
+     * <p>Replaces the snapshot's persistent item identifier, rarity and lore with the definition's
+     * canonical values. When soulbound, writes the soulbound marker; otherwise leaves any existing
+     * marker untouched. If metadata is unavailable, returns the snapshot without stamping or
+     * rendering.</p>
+     *
+     * <p>Mutating the returned stack does not modify this definition or previously built
+     * stacks.</p>
+     *
+     * @return a new configured item stack
+     */
+    public ItemStack toItemStack() {
+        var stack = itemBuilder.getItem();
+        var meta = stack.getItemMeta();
+        if (meta != null) {
+            var container = meta.getPersistentDataContainer();
+            container.set(BLIGHTED_ID_KEY, PersistentDataType.STRING, itemId);
+            container.set(BLIGHTED_RARITY_KEY, PersistentDataType.STRING, itemRarity.name());
+            if (soulbound) {
+                container.set(BLIGHTED_SOULBOUND_KEY, PersistentDataType.BOOLEAN, true);
+            }
+            meta.setLore(ColorUtils.colorize(ItemLoreRenderer.render(this)));
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    /**
+     * Creates an independent stack using {@link #toItemStack()}. Each invocation builds a new
+     * snapshot.
+     *
+     * @return a new configured item stack
      */
     @Override
     public ItemStack get() {
-        return this.toItemStack();
+        return toItemStack();
     }
 }

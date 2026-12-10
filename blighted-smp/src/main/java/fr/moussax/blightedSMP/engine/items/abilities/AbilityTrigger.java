@@ -6,77 +6,68 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerToggleSneakEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.jspecify.annotations.NonNull;
 
 /**
- * Defines trigger conditions and interaction modes for item abilities.
+ * Defines the activation conditions and lore labels for item abilities.
+ *
+ * @see ItemAbility#getTrigger()
  */
 @Getter
 public enum AbilityTrigger {
 
-    /**
-     * Ability triggered by right-clicking.
-     */
-    RIGHT_CLICK("§b§lRIGHT CLICK"),
-
-    /**
-     * Ability triggered by left-clicking.
-     */
-    LEFT_CLICK("§b§lLEFT CLICK"),
-
-    /**
-     * Ability triggered by clicking.
-     */
-    CLICK("§b§lCLICK"),
-
-    /**
-     * Ability triggered by sneaking and right-clicking.
-     */
-    SNEAK_RIGHT_CLICK("§b§lSNEAK RIGHT CLICK"),
-
-    /**
-     * Ability triggered by sneaking and left-clicking.
-     */
-    SNEAK_LEFT_CLICK("§b§lSNEAK LEFT CLICK"),
-
-    /**
-     * Ability triggered by sneaking and clicking.
-     */
-    SNEAK_CLICK("§b§lSNEAK CLICK"),
-
-    /**
-     * Ability triggered on attacking an entity.
-     */
-    ENTITY_HIT("§b§lON HIT"),
-
-    /**
-     * Ability triggered when breaking a block.
-     */
-    BLOCK_BREAK("§b§lON BREAK"),
-
-    /**
-     * Ability triggered when block drops are generated.
-     */
-    BLOCK_DROP("§b§lPASSIVE");
+    RIGHT_CLICK("§b§lRIGHT CLICK", true),
+    LEFT_CLICK("§b§lLEFT CLICK", true),
+    CLICK("§b§lCLICK", true),
+    SNEAK_RIGHT_CLICK("§b§lSNEAK RIGHT CLICK", true),
+    SNEAK_LEFT_CLICK("§b§lSNEAK LEFT CLICK", true),
+    SNEAK_CLICK("§b§lSNEAK CLICK", true),
+    SNEAK("§b§lSNEAK", false),
+    ENTITY_HIT("§b§lON HIT", true),
+    ENTITY_KILL("§b§lON KILL", false),
+    BOW_SHOOT("§b§lON SHOOT", false),
+    BLOCK_BREAK("§b§lON BREAK", true),
+    BLOCK_DROP("§b§lPASSIVE", true);
 
     private final String displayName;
 
-    AbilityTrigger(String displayName) {
+    /**
+     * Whether activation requires the associated item to be active.
+     * This requirement is not evaluated by {@link #matches(Event)}.
+     */
+    private final boolean requiresActiveItem;
+
+    AbilityTrigger(String displayName, boolean requiresActiveItem) {
         this.displayName = displayName;
+        this.requiresActiveItem = requiresActiveItem;
     }
 
     /**
-     * Determines whether a Bukkit event satisfies this trigger condition.
+     * Evaluates whether the event satisfies this trigger's activation condition.
      *
-     * @param event Bukkit event to evaluate
-     * @return {@code true} if the event satisfies this trigger condition, {@code false} otherwise
+     * <p>Click triggers only match main-hand interactions and distinguish
+     * between sneaking and non-sneaking states. {@link #SNEAK} matches
+     * entering, but not leaving, the sneaking state.</p>
+     *
+     * <p>Matching does not validate item ownership, resource availability,
+     * or cooldowns.</p>
+     *
+     * @param event the Bukkit event to evaluate
+     * @return {@code true} if the event matches this trigger
      */
-    public boolean matches(Event event) {
+    public boolean matches(@NonNull Event event) {
         if (event instanceof PlayerInteractEvent interactEvent) {
-            Action action = interactEvent.getAction();
-            boolean isSneaking = interactEvent.getPlayer().isSneaking();
-            boolean isLeft = (action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK);
-            boolean isRight = (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK);
+            if (interactEvent.getHand() != EquipmentSlot.HAND) return false;
+
+            var action = interactEvent.getAction();
+            var isSneaking = interactEvent.getPlayer().isSneaking();
+            var isLeft = action == Action.LEFT_CLICK_AIR || action == Action.LEFT_CLICK_BLOCK;
+            var isRight = action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK;
 
             return switch (this) {
                 case RIGHT_CLICK -> isRight && !isSneaking;
@@ -89,18 +80,17 @@ public enum AbilityTrigger {
             };
         }
 
-        if (event instanceof EntityDamageByEntityEvent) {
-            return this == ENTITY_HIT;
+        if (event instanceof PlayerToggleSneakEvent sneakEvent) {
+            return this == SNEAK && sneakEvent.isSneaking();
         }
 
-        if (event instanceof BlockBreakEvent) {
-            return this == BLOCK_BREAK;
-        }
-
-        if (event instanceof BlockDropItemEvent) {
-            return this == BLOCK_DROP;
-        }
-
-        return false;
+        return switch (this) {
+            case ENTITY_HIT -> event instanceof EntityDamageByEntityEvent;
+            case ENTITY_KILL -> event instanceof EntityDeathEvent;
+            case BOW_SHOOT -> event instanceof EntityShootBowEvent;
+            case BLOCK_BREAK -> event instanceof BlockBreakEvent;
+            case BLOCK_DROP -> event instanceof BlockDropItemEvent;
+            default -> false;
+        };
     }
 }

@@ -7,8 +7,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 
-import static com.google.common.base.Strings.repeat;
-
 /**
  * Utility class for formatting values and text.
  */
@@ -141,19 +139,182 @@ public final class Formatter {
     }
 
     /**
-     * Creates a progress bar string representation.
+     * Creates a segmented progress bar using {@code "-"} for each segment
+     * and {@link ChatColor#WHITE} for unfilled segments.
      *
      * @param percent the current progress value
-     * @param max     the maximum number of segments in the bar
-     * @param bar     the value each segment represents
-     * @return formatted progress bar string
+     * @param max     the total number of segments
+     * @param bar     the progress value required to fill one segment
+     * @param color   the color of filled segments
+     * @return the formatted progress bar
      */
     public static String createProgressBar(double percent, double max, double bar, ChatColor color) {
-        double filledBars = percent / bar;
-        double emptyBars = max - filledBars;
+        return createProgressBar(percent, max, bar, "-", color, ChatColor.WHITE);
+    }
 
-        if (filledBars > max) filledBars = max;
+    /**
+     * Creates a segmented progress bar with a custom symbol and
+     * {@link ChatColor#WHITE} for unfilled segments.
+     *
+     * @param percent the current progress value
+     * @param max     the total number of segments
+     * @param bar     the progress value required to fill one segment
+     * @param symbol  the string repeated for each segment
+     * @param color   the color of filled segments
+     * @return the formatted progress bar
+     */
+    public static String createProgressBar(double percent, double max, double bar, String symbol, ChatColor color) {
+        return createProgressBar(percent, max, bar, symbol, color, ChatColor.WHITE);
+    }
 
-        return color + repeat("-", (int) filledBars) + ChatColor.WHITE + repeat("-", (int) emptyBars);
+    /**
+     * Creates a segmented progress bar with a shared symbol and
+     * independent colors for filled and empty segments.
+     *
+     * @param percent     the current progress value
+     * @param max         the total number of segments
+     * @param bar         the progress value required to fill one segment
+     * @param symbol      the string repeated for each segment
+     * @param filledColor the color of filled segments
+     * @param emptyColor  the color of empty segments
+     * @return the formatted progress bar
+     */
+    public static String createProgressBar(
+            double percent,
+            double max,
+            double bar,
+            String symbol,
+            ChatColor filledColor,
+            ChatColor emptyColor
+    ) {
+        return createProgressBar(percent, max, bar, symbol, symbol, filledColor.toString(), emptyColor.toString());
+    }
+
+    /**
+     * Creates a segmented progress bar with independent symbols and formatting
+     * prefixes for filled and empty segments.
+     *
+     * <p>The number of filled segments is calculated by dividing the current
+     * progress by the value represented by one segment. Fractional segments
+     * are discarded, and the result is clamped to the total segment count.</p>
+     *
+     * <p>A non-positive segment value produces an entirely empty bar.
+     * The total segment count is truncated to a non-negative integer.
+     * Both formatting prefixes are included even when their respective
+     * segment counts are zero.</p>
+     *
+     * @param percent      the current progress value, not necessarily a percentage
+     * @param max          the total number of segments
+     * @param bar          the progress value required to fill one segment
+     * @param filledSymbol the string repeated for each filled segment
+     * @param emptySymbol  the string repeated for each empty segment
+     * @param filledColor  the formatting prefix for filled segments
+     * @param emptyColor   the formatting prefix for empty segments
+     * @return the formatted progress bar, with filled segments preceding empty segments
+     */
+    public static String createProgressBar(
+            double percent,
+            double max,
+            double bar,
+            String filledSymbol,
+            String emptySymbol,
+            String filledColor,
+            String emptyColor
+    ) {
+        int totalBars = Math.max(0, (int) max);
+        int filledBars = bar > 0
+                ? Math.clamp((int) (percent / bar), 0, totalBars)
+                : 0;
+        int emptyBars = totalBars - filledBars;
+
+        return filledColor + filledSymbol.repeat(filledBars)
+                + emptyColor + emptySymbol.repeat(emptyBars);
+    }
+
+    /**
+     * Pads {@code text} with leading spaces so its visual center aligns with the
+     * visual center of {@code referenceLine} in Minecraft's default font.
+     *
+     * <p>Leading spaces on {@code referenceLine} are treated as a left margin and
+     * preserved in the offset calculation. Uses a bold space ({@code §l §r}, 5px)
+     * alongside regular spaces (4px) when needed for 1-pixel alignment.</p>
+     *
+     * @param referenceLine formatted line to center against (such as a progress bar)
+     * @param text          formatted text to center beneath the reference line
+     * @return {@code text} prefixed with the calculated leading spaces
+     */
+    public static String centerBelow(String referenceLine, String text) {
+        int leadingMarginPx = 0;
+        int charIndex = 0;
+        while (charIndex < referenceLine.length()) {
+            char character = referenceLine.charAt(charIndex);
+            if (character == '§' && charIndex + 1 < referenceLine.length()) {
+                charIndex += 2;
+                continue;
+            }
+            if (character == ' ') {
+                leadingMarginPx += 4;
+                charIndex++;
+            } else {
+                break;
+            }
+        }
+
+        int referenceContentWidth = getMinecraftPixelWidth(referenceLine) - leadingMarginPx;
+        int textWidth = getMinecraftPixelWidth(text);
+        int targetLeftPx = leadingMarginPx + (referenceContentWidth - textWidth) / 2;
+
+        if (targetLeftPx <= 0) {
+            return text;
+        }
+
+        int regularSpaces = targetLeftPx / 4;
+        int remainder = targetLeftPx % 4;
+
+        return switch (remainder) {
+            case 1 -> " ".repeat(Math.max(0, regularSpaces - 1)) + "§l §r" + text;
+            case 3 -> " ".repeat(regularSpaces) + "§l §r" + text;
+            default -> " ".repeat(regularSpaces) + text;
+        };
+    }
+
+    /**
+     * Calculates the rendered pixel width of a legacy-formatted string in Minecraft's
+     * default font, accounting for {@code §l} bold width (+1px per glyph).
+     *
+     * @param text legacy-formatted string
+     * @return width in pixels
+     */
+    public static int getMinecraftPixelWidth(String text) {
+        if (text == null || text.isEmpty()) return 0;
+
+        int width = 0;
+        boolean bold = false;
+
+        for (int charIndex = 0; charIndex < text.length(); charIndex++) {
+            char character = text.charAt(charIndex);
+            if (character == '§' && charIndex + 1 < text.length()) {
+                char formatCode = Character.toLowerCase(text.charAt(++charIndex));
+                if (formatCode == 'l') {
+                    bold = true;
+                } else if (formatCode == 'r' || (formatCode >= '0' && formatCode <= '9') || (formatCode >= 'a' && formatCode <= 'f')) {
+                    bold = false;
+                }
+                continue;
+            }
+            width += getCharPixelWidth(character) + (bold ? 1 : 0);
+        }
+        return width;
+    }
+
+    private static int getCharPixelWidth(char character) {
+        return switch (character) {
+            case 'i', '!', '.', ',', ':', ';', '|', '\'' -> 2;
+            case 'l', '`' -> 3;
+            case 'I', 't', '[', ']', '(', ')', '{', '}', ' ', '"', '*' -> 4;
+            case 'f', 'k', '<', '>' -> 5;
+            case '@', '~', '■' -> 7;
+            default -> 6;
+        };
     }
 }

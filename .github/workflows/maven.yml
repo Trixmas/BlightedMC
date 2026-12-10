@@ -32,13 +32,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/spigotmc
-          key: spigot-26.3
+          key: spigot-26.4
           restore-keys: spigot-
 
       - name: Build and install Spigot via BuildTools
         uses: SpraxDev/Action-SpigotMC@v5
         with:
-          versions: 26.3
+          versions: 26.4
           remapped: true
           generateSrc: false
           generateDoc: false
@@ -48,8 +48,8 @@ jobs:
           found=0
           for file in $(find . -path "*/src/main/resources/plugin.yml"); do
             found=1
-            grep -q "api-version: '26.3'" "$file" || {
-              echo "::error::$file api-version doesn't match Spigot target 26.3"; exit 1;
+            grep -q "api-version: '26.4'" "$file" || {
+              echo "::error::$file api-version doesn't match Spigot target 26.4"; exit 1;
             }
           done
           if [ "$found" -eq 0 ]; then

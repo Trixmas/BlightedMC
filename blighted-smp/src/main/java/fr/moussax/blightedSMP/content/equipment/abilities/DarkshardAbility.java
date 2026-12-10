@@ -3,6 +3,7 @@ package fr.moussax.blightedSMP.content.equipment.abilities;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.*;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.LivingEntity;
@@ -11,6 +12,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
+import org.jspecify.annotations.NonNull;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
@@ -65,12 +67,12 @@ public final class DarkshardAbility implements ItemAbility<EntityDamageByEntityE
     private final Set<UUID> activeCleaves = new HashSet<>();
 
     @Override
-    public String getName() {
+    public @NonNull String getName() {
         return "Gravity Strike";
     }
 
     @Override
-    public AbilityTrigger getTrigger() {
+    public @NonNull AbilityTrigger getTrigger() {
         return AbilityTrigger.ENTITY_HIT;
     }
 
@@ -90,17 +92,17 @@ public final class DarkshardAbility implements ItemAbility<EntityDamageByEntityE
     }
 
     @Override
-    public boolean triggerAbility(EntityDamageByEntityEvent event) {
+    public boolean triggerAbility(@NonNull BlightedPlayer blightedPlayer, @NonNull EntityDamageByEntityEvent event) {
         if (event.getCause() != EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
-            return false;
-        }
-        if (!(event.getDamager() instanceof Player player)) {
             return false;
         }
         if (!(event.getEntity() instanceof LivingEntity primaryTarget)) {
             return false;
         }
-        if (activeCleaves.contains(player.getUniqueId())) {
+
+        var player = blightedPlayer.getPlayer();
+        var playerId = player.getUniqueId();
+        if (activeCleaves.contains(playerId)) {
             return false;
         }
         if (player.getAttackCooldown() < MINIMUM_SWING_CHARGE) {
@@ -110,7 +112,6 @@ public final class DarkshardAbility implements ItemAbility<EntityDamageByEntityE
         var world = player.getWorld();
         var origin = player.getLocation();
         var forward = player.getEyeLocation().getDirection().setY(0).normalize();
-        var playerId = player.getUniqueId();
 
         var isReversed = reverseNextSwing.getOrDefault(playerId, false);
         reverseNextSwing.put(playerId, !isReversed);

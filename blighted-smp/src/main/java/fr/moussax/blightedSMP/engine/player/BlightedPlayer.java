@@ -26,11 +26,15 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Server-side domain context for a connected {@link Player}.
+ * Server-side session context for a connected {@link Player}.
  *
- * <p>Tracks persistent player resources (Blight, mana pool, forge fuel), equipment state,
- * active armor set bonuses, and ability cooldowns. Context instances are keyed by player
- * {@link UUID} and retrieved via {@link #get(Player)}.</p>
+ * <p>Owns player resources, tracked equipment, active set bonuses, and ability
+ * cooldowns. Contexts are registered by player UUID and initialized lazily by
+ * {@link #get(Player)}. Blight is stored in the player's persistent data container;
+ * mana and forge fuel are persisted through {@link PlayerDataHandler}.</p>
+ *
+ * <p>Mutable gameplay state is intended for use on the server thread. Concurrent
+ * registries do not make the entire context thread-safe.</p>
  */
 public final class BlightedPlayer {
 
@@ -100,8 +104,7 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Ticks periodic player lifecycle tasks, including low-health heartbeat audio
-     * and passive mana regeneration.
+     * Advances heartbeat feedback by one tick and regenerates mana every 20 calls.
      */
     public void tick() {
         tickCounter++;
@@ -113,7 +116,8 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Handles physiological heartbeat feedback when player effective health falls below 35%.
+     * Updates heartbeat feedback at or below 35% effective health, including absorption.
+     * Resets feedback state when the player is ineligible or recovers above the threshold.
      */
     private void tickHeartbeat() {
         var gameMode = player.getGameMode();
@@ -144,8 +148,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Immediately triggers a heartbeat if the player is already below the low-health threshold,
-     * resetting prolonged exposure dampening and applying temporary damage urgency.
+     * Plays an immediate heartbeat at or below the low-health threshold.
+     *
+     * <p>Resets prolonged-exposure dampening and increases urgency for 100 ticks.
+     * Ignored for offline, dead, creative, and spectator players.</p>
      */
     public void onDamageTaken() {
         var gameMode = player.getGameMode();
@@ -221,9 +227,12 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns the context for an online player. A new session replaces any previous
-     * context for the same id and loads the player's saved resources.
+     * Returns or initializes the session context for an online player.
      *
+     * <p>If the registered context references a different player instance, it is
+     * cleaned up and replaced with a context loaded from saved data.</p>
+     *
+     * @param player the player to resolve
      * @return the session context, or {@code null} if the player is null or offline
      * @see #get(UUID)
      */
@@ -241,9 +250,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Looks up an existing context by player id.
+     * Looks up a registered session without creating one or checking online status.
      *
-     * @return the registered context, or {@code null} if the id is null or unregistered
+     * @param uuid the player identifier
+     * @return the registered context, or {@code null} if the identifier is null or absent
      */
     public static BlightedPlayer get(UUID uuid) {
         if (uuid == null) return null;
@@ -251,18 +261,19 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns an unmodifiable view of all active registered player contexts.
+     * Returns a live, unmodifiable view of the registered player contexts.
      *
-     * @return unmodifiable view of active player contexts
+     * @return the registered contexts
      */
     public static Collection<BlightedPlayer> getPlayers() {
         return Collections.unmodifiableCollection(players.values());
     }
 
     /**
-     * Removes and cleans up the player context associated with a player.
+     * Unregisters the context for the player UUID and releases its tracked equipment
+     * and active set bonuses. Does not save player data.
      *
-     * @param player player whose context to remove
+     * @param player the player whose context to remove
      */
     public static void removePlayer(Player player) {
         BlightedPlayer blightedPlayer = players.remove(player.getUniqueId());
@@ -272,7 +283,7 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Releases active set bonuses and equipment tracking held by this context.
+     * Deactivates registered set bonuses and clears tracked armor.
      */
     private void cleanup() {
         clearActiveBonuses();
@@ -280,9 +291,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns an unmodifiable list of active ability cooldown entries.
+     * Returns a snapshot of cooldowns that have not expired at the time of filtering.
+     * Expired entries are not removed from the registry by this operation.
      *
-     * @return unmodifiable list of active cooldown entries
+     * @return an unmodifiable list of active cooldown entries
      */
     public List<CooldownEntry> getCooldowns() {
         return cooldowns.values().stream()
@@ -291,53 +303,64 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Adds an ability cooldown entry.
+     * Registers a cooldown, replacing any entry with the same key and trigger.
      *
-     * @param entry cooldown entry to add
+     * @param entry the cooldown entry to register
      */
     public void addCooldown(CooldownEntry entry) {
         cooldowns.put(new CooldownKey(entry.key(), entry.trigger()), entry);
     }
 
     /**
-     * Removes an ability cooldown entry.
+     * Removes the cooldown identified by the entry's key and trigger, regardless of
+     * its expiration timestamp.
      *
-     * @param entry cooldown entry to remove
+     * @param entry the entry identifying the cooldown to remove
      */
     public void removeCooldown(CooldownEntry entry) {
         cooldowns.remove(new CooldownKey(entry.key(), entry.trigger()));
     }
 
     /**
-     * Sets or replaces the cooldown duration for a string key and ability trigger.
+     * Sets or replaces a cooldown relative to the current system time.
+     * Non-positive durations remove the existing entry.
      *
-     * @param key     cooldown key or ability name
-     * @param trigger ability trigger associated with the cooldown
-     * @param seconds cooldown duration in seconds
+     * @param key     the cooldown identifier
+     * @param trigger the associated ability trigger
+     * @param seconds the duration in seconds, rounded to millisecond precision
      */
-    public void setCooldown(String key, AbilityTrigger trigger, int seconds) {
-        long expire = System.currentTimeMillis() + (seconds * 1000L);
+    public void setCooldown(String key, AbilityTrigger trigger, double seconds) {
+        if (seconds <= 0) {
+            cooldowns.remove(new CooldownKey(key, trigger));
+            return;
+        }
+        long expire = System.currentTimeMillis() + Math.round(seconds * 1000.0);
         cooldowns.put(new CooldownKey(key, trigger), new CooldownEntry(key, trigger, expire));
     }
 
     /**
-     * Sets or replaces the cooldown duration for an ability class and ability trigger.
+     * Sets a cooldown using the ability class name as its key.
      *
-     * @param abilityClass ability class associated with the cooldown
-     * @param trigger      ability trigger associated with the cooldown
-     * @param seconds      cooldown duration in seconds
+     * <p>Class-based keys are distinct from keys combining class and ability name.
+     * A null class uses an empty key.</p>
+     *
+     * @param abilityClass the ability class
+     * @param trigger      the associated ability trigger
+     * @param seconds      the duration in seconds; non-positive values remove the cooldown
+     * @see #setCooldown(String, AbilityTrigger, double)
      */
     @SuppressWarnings("rawtypes")
-    public void setCooldown(Class<? extends ItemAbility> abilityClass, AbilityTrigger trigger, int seconds) {
+    public void setCooldown(Class<? extends ItemAbility> abilityClass, AbilityTrigger trigger, double seconds) {
         setCooldown(abilityClass != null ? abilityClass.getName() : "", trigger, seconds);
     }
 
     /**
-     * Returns the remaining cooldown duration in seconds for a string key and ability trigger.
+     * Returns the remaining duration for the exact key and trigger, removing the
+     * entry if it has expired.
      *
-     * @param key     cooldown key or ability name
-     * @param trigger ability trigger associated with the cooldown
-     * @return remaining cooldown in seconds, or {@code 0} if no active cooldown exists
+     * @param key     the cooldown identifier
+     * @param trigger the associated ability trigger
+     * @return the remaining duration in seconds, including fractions, or zero if inactive
      */
     public double getRemainingCooldown(String key, AbilityTrigger trigger) {
         CooldownKey cooldownKey = new CooldownKey(key, trigger);
@@ -353,11 +376,12 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns the remaining cooldown duration in seconds for an ability class and ability trigger.
+     * Looks up a cooldown keyed by the ability class name, or an empty key for a null class.
      *
-     * @param abilityClass ability class associated with the cooldown
-     * @param trigger      ability trigger associated with the cooldown
-     * @return remaining cooldown in seconds, or {@code 0} if no active cooldown exists
+     * @param abilityClass the ability class
+     * @param trigger      the associated ability trigger
+     * @return the remaining duration in seconds, or zero if inactive
+     * @see #getRemainingCooldown(String, AbilityTrigger)
      */
     @SuppressWarnings("rawtypes")
     public double getRemainingCooldown(Class<? extends ItemAbility> abilityClass, AbilityTrigger trigger) {
@@ -365,16 +389,16 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Clears all tracked armor pieces.
+     * Clears tracked armor without modifying the player's inventory or active set bonuses.
      */
     public void clearArmorPieces() {
         armorPieces.clear();
     }
 
     /**
-     * Resolves the custom item held in the player's main hand.
+     * Resolves the registered custom item definition for the current main-hand stack.
      *
-     * @return custom item held in main hand, or {@code null} if non-custom or empty
+     * @return the registered item, or {@code null} if the stack cannot be resolved
      */
     public BlightedItem getEquippedItem() {
         ItemStack mainHandItem = player.getInventory().getItemInMainHand();
@@ -382,26 +406,27 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns an unmodifiable list of active armor full-set bonuses.
+     * Returns a live, unmodifiable view of registered active full-set bonuses.
      *
-     * @return unmodifiable list of active full-set bonuses
+     * @return the active bonus list
      */
     public List<FullSetBonus> getActiveFullSetBonuses() {
         return Collections.unmodifiableList(activeFullSetBonuses);
     }
 
     /**
-     * Associates a custom item with an armor slot type.
+     * Registers or replaces the tracked item for an armor type.
      *
-     * @param type         armor slot type
-     * @param blightedItem custom item occupying the slot
+     * @param type         the armor type
+     * @param blightedItem the custom item to track
+     * @see #setArmorPiece(ItemType, BlightedItem)
      */
     public void addArmorPiece(ItemType type, BlightedItem blightedItem) {
         setArmorPiece(type, blightedItem);
     }
 
     /**
-     * Deactivates and removes all active armor full-set bonuses.
+     * Deactivates all registered set bonuses before clearing the list.
      */
     public void clearActiveBonuses() {
         for (FullSetBonus bonus : activeFullSetBonuses) {
@@ -411,9 +436,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Activates and registers an armor full-set bonus.
+     * Registers a set bonus and invokes its activation hook.
+     * Duplicate registrations are not prevented.
      *
-     * @param bonus full-set bonus to activate
+     * @param bonus the bonus to register and activate
      */
     public void addActiveBonus(FullSetBonus bonus) {
         activeFullSetBonuses.add(bonus);
@@ -421,9 +447,9 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Deactivates and removes an armor full-set bonus.
+     * Removes the first matching bonus and deactivates it if present.
      *
-     * @param bonus full-set bonus to remove
+     * @param bonus the bonus to remove
      */
     public void removeActiveBonus(FullSetBonus bonus) {
         if (activeFullSetBonuses.remove(bonus)) {
@@ -432,10 +458,11 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Evaluates whether an active full-set bonus of the specified type exists.
+     * Checks whether a registered bonus is an instance of the supplied class,
+     * including subclasses.
      *
-     * @param bonusClass full-set bonus class to check
-     * @return {@code true} if an active bonus of that type exists, {@code false} otherwise
+     * @param bonusClass the bonus type to match
+     * @return {@code true} if a matching bonus is registered
      */
     public boolean hasFullSetBonus(Class<? extends FullSetBonus> bonusClass) {
         for (FullSetBonus bonus : activeFullSetBonuses) {
@@ -447,9 +474,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Deactivates and removes all active full-set bonuses matching the specified class.
+     * Deactivates and removes every registered bonus matching the supplied class,
+     * including subclasses.
      *
-     * @param bonusClass full-set bonus class to remove
+     * @param bonusClass the bonus type to remove
      */
     public void removeActiveBonusByClass(Class<? extends FullSetBonus> bonusClass) {
         activeFullSetBonuses.removeIf(bonus -> {
@@ -462,29 +490,29 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Associates a custom armor item with an armor item type.
+     * Replaces the tracked item for an armor type without changing the inventory.
      *
-     * @param type         armor item type
-     * @param blightedItem custom armor item
+     * @param type         the armor type
+     * @param blightedItem the custom item to track
      */
     public void setArmorPiece(ItemType type, BlightedItem blightedItem) {
         armorPieces.put(type, blightedItem);
     }
 
     /**
-     * Returns the custom armor item associated with an armor item type.
+     * Returns the tracked custom item for an armor type.
      *
-     * @param type armor item type to query
-     * @return associated custom item, or {@code null} if none is equipped
+     * @param type the armor type to query
+     * @return the tracked item, or {@code null} if none is associated
      */
     public BlightedItem getArmorPiece(ItemType type) {
         return armorPieces.get(type);
     }
 
     /**
-     * Sets current mana, clamped to {@code [0, maxMana]}.
+     * Sets current mana, clamping it to {@code [0, maxMana]} for a valid capacity.
      *
-     * @param currentMana new current mana value
+     * @param currentMana the new mana balance; expected to be finite
      */
     public void setCurrentMana(double currentMana) {
         if (currentMana < 0) currentMana = 0;
@@ -493,9 +521,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Sets maximum mana capacity, reducing current mana if it exceeds the new maximum.
+     * Sets mana capacity and reduces the current balance if it exceeds the new maximum.
+     * Does not refill mana when capacity increases.
      *
-     * @param maxMana new maximum mana capacity
+     * @param maxMana the new capacity; expected to be finite and non-negative
      */
     public void setMaxMana(double maxMana) {
         this.maxMana = maxMana;
@@ -503,19 +532,20 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Evaluates whether the player has at least the required mana amount.
+     * Checks whether the current mana balance covers the requested amount.
      *
-     * @param amount required mana amount
-     * @return {@code true} if sufficient mana is available, {@code false} otherwise
+     * @param amount the required mana
+     * @return {@code true} if the balance is at least the requested amount
      */
     public boolean hasMana(double amount) {
         return currentMana >= amount;
     }
 
     /**
-     * Consumes mana if sufficient mana is available.
+     * Deducts mana only if the current balance covers the requested amount.
+     * Insufficient balances are left unchanged.
      *
-     * @param amount mana amount to consume
+     * @param amount the mana to deduct; expected to be finite and non-negative
      */
     public void consumeMana(double amount) {
         if (currentMana < amount) return;
@@ -523,26 +553,28 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Regenerates mana by the configured regeneration rate up to maximum capacity.
+     * Adds the configured regeneration rate to current mana, capped at maximum capacity.
      */
     public void regenerateMana() {
         currentMana = Math.min(maxMana, currentMana + manaRegenerationRate);
     }
 
     /**
-     * Evaluates whether the player has at least the required Blight balance.
+     * Checks whether the Blight balance covers the requested amount.
      *
-     * @param amount required Blight amount
-     * @return {@code true} if sufficient Blight is available, {@code false} otherwise
+     * @param amount the required Blight
+     * @return {@code true} if the balance is at least the requested amount
      */
     public boolean hasBlight(int amount) {
         return blight >= amount;
     }
 
     /**
-     * Adds Blight to the player's balance.
+     * Credits Blight and updates the persistent player balance.
+     * Non-positive values are ignored.
      *
-     * @param value Blight amount to add
+     * @param value the amount to credit
+     * @throws ArithmeticException if the resulting balance exceeds the integer range
      */
     public void addBlight(int value) {
         if (value <= 0) return;
@@ -550,9 +582,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Removes Blight from the player's balance if sufficient funds exist.
+     * Debits Blight and updates the persistent player balance.
+     * Non-positive values and amounts exceeding the balance are ignored.
      *
-     * @param value Blight amount to remove
+     * @param value the amount to debit
      */
     public void removeBlight(int value) {
         if (value <= 0 || blight < value) return;
@@ -560,10 +593,10 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Sets the Blight balance.
+     * Updates both the persistent player balance and the in-memory Blight balance.
      *
-     * @param value new Blight balance; must be non-negative
-     * @throws IllegalArgumentException if {@code value} is negative
+     * @param value the new non-negative balance
+     * @throws IllegalArgumentException if the value is negative
      */
     public void setBlight(int value) {
         if (value < 0) {
@@ -575,27 +608,28 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Adds forge fuel to the player's balance.
+     * Increases the forge fuel balance without clamping or overflow checks.
      *
-     * @param amount forge fuel amount to add
+     * @param amount the amount to add; expected to be non-negative
      */
     public void addForgeFuel(int amount) {
         this.forgeFuel += amount;
     }
 
     /**
-     * Removes forge fuel, clamping the resulting balance to zero.
+     * Deducts forge fuel, clamping the computed balance to zero.
      *
-     * @param amount forge fuel amount to remove
+     * @param amount the amount to deduct; expected to be non-negative
      */
     public void removeForgeFuel(int amount) {
         this.forgeFuel = Math.max(0, this.forgeFuel - amount);
     }
 
     /**
-     * Adds an item stack to the player's inventory, ignoring {@code null} or air items.
+     * Adds an item to the player's inventory, ignoring null and air stacks.
+     * Items that do not fit are not returned or dropped by this method.
      *
-     * @param item item stack to add
+     * @param item the stack to insert
      */
     public void addItemToInventory(ItemStack item) {
         if (item == null || item.getType().isAir()) return;
@@ -603,8 +637,14 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Asynchronously persists mana and forge fuel to database storage.
-     * If the plugin is already disabled or shutting down, saves synchronously.
+     * Queues a snapshot of mana and forge fuel for asynchronous database persistence,
+     * retaining the legacy Blight value in the database payload.
+     *
+     * <p>Falls back to synchronous persistence if the plugin is unavailable, disabled,
+     * or rejects asynchronous scheduling. The asynchronous path does not guarantee
+     * that to write has completed when this method returns.</p>
+     *
+     * @see #saveSync()
      */
     public void saveData() {
         BlightedSMP instance = BlightedSMP.getInstance();
@@ -621,14 +661,17 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Synchronously persists mana and forge fuel to database storage.
+     * Synchronously saves mana, forge fuel, and the legacy Blight value to the database.
+     * The current Blight balance is maintained separately in player persistent data.
      */
     public void saveSync() {
         dataHandler.save(legacyBlight, currentMana, forgeFuel);
     }
 
     /**
-     * Synchronously persists all active players to database storage.
+     * Synchronously saves each currently registered player context.
+     *
+     * @see #saveSync()
      */
     public static void saveAllSync() {
         for (BlightedPlayer player : players.values()) {
@@ -637,18 +680,20 @@ public final class BlightedPlayer {
     }
 
     /**
-     * Returns a defensive copy of the player's last known armor state.
+     * Returns a shallow copy of the last recorded armor state.
+     * The array is independent, but its item stacks are not cloned.
      *
-     * @return copy of the last known armor array
+     * @return a copy of the recorded armor array
      */
     public ItemStack[] getLastKnownArmor() {
         return Arrays.copyOf(lastKnownArmor, lastKnownArmor.length);
     }
 
     /**
-     * Updates the player's last known armor state.
+     * Records a shallow copy of the supplied armor state, truncated or padded to four slots.
+     * A null array resets all four slots. Individual stacks are not cloned.
      *
-     * @param armor new armor state array
+     * @param armor the armor state to record, or {@code null} to reset it
      */
     public void setLastKnownArmor(ItemStack[] armor) {
         if (armor == null) {

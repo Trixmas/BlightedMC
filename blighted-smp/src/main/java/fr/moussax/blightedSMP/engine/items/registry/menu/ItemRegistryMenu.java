@@ -1,106 +1,48 @@
 package fr.moussax.blightedSMP.engine.items.registry.menu;
 
-import fr.moussax.blightedSMP.engine.items.BlightedItem;
-import fr.moussax.blightedSMP.engine.items.ItemType;
-import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
 import fr.moussax.bedrock.text.Formatter;
 import fr.moussax.bedrock.ui.menu.Menu;
 import fr.moussax.bedrock.ui.menu.types.PaginatedMenu;
 import fr.moussax.bedrock.ui.sign.SignInput;
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.blightedSMP.engine.items.BlightedItem;
+import fr.moussax.blightedSMP.engine.items.ItemType;
+import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
+import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
-import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NonNull;
 
-import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
 import java.util.function.Predicate;
 
 public final class ItemRegistryMenu {
 
-    private static final int[] CATEGORY_SLOTS = PaginatedMenu.INNER_GRID_SLOTS;
+    private static final int CATEGORIES_MENU_SIZE = 45;
+    private static final int ITEMS_MENU_SIZE = 54;
+    private static final int CLOSE_SLOT = 40;
     private static final int SEARCH_SLOT = 41;
+    private static final String ADD_TO_INVENTORY_PROMPT = "§eClick to add to inventory!";
 
-    private static ItemStack buildMenuItem(ItemStack base, String name, List<String> lore) {
-        ItemBuilder builder = new ItemBuilder(base)
+    private static final Comparator<BlightedItem> ITEM_DISPLAY_ORDER = Comparator
+            .comparing(BlightedItem::getItemRarity)
+            .thenComparing(BlightedItem::getItemType)
+            .thenComparing(ItemRegistryMenu::plainDisplayName, String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(BlightedItem::getItemId);
+
+    private ItemRegistryMenu() {
+    }
+
+    private static ItemStack buildMenuItem(Material material, String name, List<String> lore) {
+        return ItemBuilder.of(material)
                 .setDisplayName(name)
-                .addItemFlag(
-                        ItemFlag.HIDE_ATTRIBUTES,
-                        ItemFlag.HIDE_UNBREAKABLE,
-                        ItemFlag.HIDE_ENCHANTS,
-                        ItemFlag.HIDE_DESTROYS,
-                        ItemFlag.HIDE_PLACED_ON
-                );
-        if (lore != null) builder.setLore(lore);
-        return builder.toItemStack();
-    }
-
-    private static ItemStack buildMenuItem(ItemStack base, String name) {
-        return buildMenuItem(base, name, null);
-    }
-
-    public static class ItemCategoriesMenu extends Menu {
-        public ItemCategoriesMenu() {
-            super("§rItem Categories", 45);
-        }
-
-        @Override
-        public void build(Player player) {
-            List<ItemType.Category> categories = Arrays.asList(ItemType.Category.values());
-            for (int i = 0; i < categories.size() && i < CATEGORY_SLOTS.length; i++) {
-                ItemType.Category category = categories.get(i);
-                ItemStack item = buildMenuItem(getCategoryIcon(category), "§b" + formatCategoryName(category), getCategoryLore(category));
-                setItem(CATEGORY_SLOTS[i], item, (clickingPlayer, _) ->
-                    new BlightedItemsPaginatedMenu(this,
-                        registeredItem -> registeredItem.getItemType() != null && registeredItem.getItemType().getCategory() == category,
-                        "§r" + Formatter.formatEnumName(category.name()) + " Items").open(clickingPlayer));
-            }
-
-            setItem(SEARCH_SLOT, buildMenuItem(new ItemStack(Material.PALE_OAK_SIGN), "§eSearch Items", List.of("§7Click to search for items!")),
-                (clickingPlayer, _) -> openSearchSign(clickingPlayer, this));
-            setCloseButton(40);
-        }
-
-        private static ItemStack getCategoryIcon(ItemType.Category category) {
-            return switch (category) {
-                case ARMOR -> new ItemStack(Material.DIAMOND_CHESTPLATE);
-                case MELEE_WEAPON -> new ItemStack(Material.DIAMOND_SWORD);
-                case RANGE_WEAPON -> new ItemStack(Material.BOW);
-                case TOOLS -> new ItemStack(Material.DIAMOND_PICKAXE);
-                case BLOCKS -> new ItemStack(Material.GRASS_BLOCK);
-                case MATERIAL -> new ItemStack(Material.EMERALD);
-                case MISCELLANEOUS -> new ItemStack(Material.CHEST);
-            };
-        }
-
-        private static String formatCategoryName(ItemType.Category category) {
-            return switch (category) {
-                case ARMOR -> "Armors";
-                case MELEE_WEAPON -> "Melee Weapons";
-                case RANGE_WEAPON -> "Ranged Weapons";
-                case TOOLS -> "Tools";
-                case BLOCKS -> "Blocks";
-                case MATERIAL -> "Materials";
-                case MISCELLANEOUS -> "Miscellaneous";
-            };
-        }
-
-        private static List<String> getCategoryLore(ItemType.Category category) {
-            return switch (category) {
-                case ARMOR -> List.of("§7View all custom armor pieces.");
-                case MELEE_WEAPON -> List.of("§7View all custom melee weapons.");
-                case RANGE_WEAPON -> List.of("§7View all custom ranged weapons.");
-                case TOOLS -> List.of("§7View all custom tools.");
-                case BLOCKS -> List.of("§7View all custom blocks.");
-                case MATERIAL -> List.of("§7View all custom materials and resources.");
-                case MISCELLANEOUS -> List.of("§7View all miscellaneous items.");
-            };
-        }
+                .setLore(lore)
+                .hideAllFlags()
+                .toItemStack();
     }
 
     private static void openSearchSign(Player player, Menu previousMenu) {
@@ -111,18 +53,71 @@ public final class ItemRegistryMenu {
                 .open(player);
     }
 
+    private static String plainDisplayName(BlightedItem item) {
+        var stripped = ChatColor.stripColor(item.getDisplayName());
+        return stripped != null ? stripped : item.getItemId();
+    }
+
+    public static class ItemCategoriesMenu extends Menu {
+
+        private record CategoryDisplay(Material icon, String title, String description) {
+        }
+
+        public ItemCategoriesMenu() {
+            super("§rItem Categories", CATEGORIES_MENU_SIZE);
+        }
+
+        @Override
+        public void build(Player player) {
+            var categories = ItemType.Category.values();
+            var slots = PaginatedMenu.INNER_GRID_SLOTS;
+
+            for (var index = 0; index < categories.length && index < slots.length; index++) {
+                var category = categories[index];
+                var display = describeCategory(category);
+                var icon = buildMenuItem(display.icon(), "§b" + display.title(), List.of("§7" + display.description()));
+
+                setItem(slots[index], icon, (clickingPlayer, _) ->
+                        new BlightedItemsPaginatedMenu(
+                                this,
+                                item -> item.getItemType().getCategory() == category,
+                                "§r" + Formatter.formatEnumName(category.name()) + " Items"
+                        ).open(clickingPlayer));
+            }
+
+            setItem(SEARCH_SLOT,
+                    buildMenuItem(Material.PALE_OAK_SIGN, "§eSearch Items", List.of("§7Click to search for items!")),
+                    (clickingPlayer, _) -> openSearchSign(clickingPlayer, this));
+            setCloseButton(CLOSE_SLOT);
+        }
+
+        private static CategoryDisplay describeCategory(ItemType.Category category) {
+            return switch (category) {
+                case ARMOR ->
+                        new CategoryDisplay(Material.DIAMOND_CHESTPLATE, "Armors", "View all custom armor pieces.");
+                case MELEE_WEAPON ->
+                        new CategoryDisplay(Material.DIAMOND_SWORD, "Melee Weapons", "View all custom melee weapons.");
+                case RANGE_WEAPON ->
+                        new CategoryDisplay(Material.BOW, "Ranged Weapons", "View all custom ranged weapons.");
+                case TOOLS -> new CategoryDisplay(Material.DIAMOND_PICKAXE, "Tools", "View all custom tools.");
+                case BLOCKS -> new CategoryDisplay(Material.GRASS_BLOCK, "Blocks", "View all custom blocks.");
+                case MATERIAL ->
+                        new CategoryDisplay(Material.EMERALD, "Materials", "View all custom materials and resources.");
+                case MISCELLANEOUS ->
+                        new CategoryDisplay(Material.CHEST, "Miscellaneous", "View all miscellaneous items.");
+            };
+        }
+    }
+
     public static class BlightedItemsPaginatedMenu extends PaginatedMenu {
+
         private final List<BlightedItem> blightedItems;
 
         public BlightedItemsPaginatedMenu(Menu previousMenu, Predicate<BlightedItem> filter, String title) {
-            super(title, 54, previousMenu);
+            super(title, ITEMS_MENU_SIZE, previousMenu);
             this.blightedItems = ItemRegistry.getAllItems().stream()
                     .filter(filter)
-                    .sorted((firstItem, secondItem) -> {
-                        String firstName = firstItem.getDisplayName();
-                        String secondName = secondItem.getDisplayName();
-                        return (firstName != null ? firstName : "").compareTo(secondName != null ? secondName : "");
-                    })
+                    .sorted(ITEM_DISPLAY_ORDER)
                     .toList();
         }
 
@@ -138,47 +133,44 @@ public final class ItemRegistryMenu {
 
         @Override
         protected ItemStack getEmptyStateItem(@NonNull Player player) {
-            return buildMenuItem(new ItemStack(Material.RED_STAINED_GLASS_PANE),
+            return buildMenuItem(
+                    Material.RED_STAINED_GLASS_PANE,
                     "§cNo Items Found",
-                    List.of("§7No items match the criteria"));
+                    List.of("§7No items match the criteria")
+            );
         }
 
         @Override
         protected ItemStack getItem(@NonNull Player player, int index) {
-            if (index >= blightedItems.size()) return new ItemStack(Material.AIR);
-            BlightedItem blightedItem = blightedItems.get(index);
-
-            ItemStack stack = blightedItem.toItemStack().clone();
-            var meta = stack.getItemMeta();
-            if (meta != null) {
-                List<String> lore = Optional.ofNullable(meta.getLore()).orElse(new ArrayList<>());
-                if (lore.isEmpty() || !lore.getLast().equals("§eClick to add to inventory!")) {
-                    lore.add("");
-                    lore.add("§eClick to add to inventory!");
-                }
-                meta.setLore(lore);
-                stack.setItemMeta(meta);
+            if (index < 0 || index >= blightedItems.size()) {
+                return new ItemStack(Material.AIR);
             }
-
-            return stack;
+            return ItemBuilder.of(blightedItems.get(index).toItemStack())
+                    .addLore("", ADD_TO_INVENTORY_PROMPT)
+                    .toItemStack();
         }
 
         @Override
         protected void onItemClick(@NonNull Player player, int index, @NonNull ClickType clickType) {
-            if (index < blightedItems.size()) player.getInventory().addItem(blightedItems.get(index).toItemStack());
+            if (index >= 0 && index < blightedItems.size()) {
+                player.getInventory().addItem(blightedItems.get(index).toItemStack());
+            }
         }
     }
 
     public static class SearchResultsPaginatedMenu extends BlightedItemsPaginatedMenu {
+
         public SearchResultsPaginatedMenu(String searchTerm, Menu previousMenu) {
-            super(previousMenu,
-                item -> {
-                    String term = searchTerm.toLowerCase();
-                    if (item.getItemId().toLowerCase().contains(term)) return true;
-                    var meta = item.getItemMeta();
-                    return meta != null && meta.getDisplayName().toLowerCase().contains(term);
-                },
-                "§rSearch: " + searchTerm);
+            super(previousMenu, matchesSearch(searchTerm), "§rSearch: " + searchTerm);
+        }
+
+        private static Predicate<BlightedItem> matchesSearch(String searchTerm) {
+            var normalizedTerm = searchTerm.trim().toLowerCase(Locale.ROOT);
+            if (normalizedTerm.isEmpty()) {
+                return _ -> true;
+            }
+            return item -> item.getItemId().toLowerCase(Locale.ROOT).contains(normalizedTerm)
+                    || plainDisplayName(item).toLowerCase(Locale.ROOT).contains(normalizedTerm);
         }
     }
 }

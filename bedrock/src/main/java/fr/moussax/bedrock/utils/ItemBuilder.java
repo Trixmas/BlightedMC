@@ -1,7 +1,6 @@
 package fr.moussax.bedrock.utils;
 
 import com.google.common.collect.LinkedHashMultimap;
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import fr.moussax.bedrock.scheduling.PluginContext;
 import fr.moussax.bedrock.utils.debug.Log;
@@ -17,9 +16,7 @@ import org.bukkit.craftbukkit.attribute.CraftAttributeInstance;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
-import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.*;
 import org.bukkit.inventory.meta.components.*;
@@ -30,8 +27,6 @@ import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionType;
-import org.bukkit.profile.PlayerProfile;
-import org.bukkit.profile.PlayerTextures;
 import org.bukkit.tag.DamageTypeTags;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -42,41 +37,46 @@ import java.util.*;
 import java.util.function.Consumer;
 
 /**
- * Fluent builder for creating and configuring Bukkit {@link ItemStack} instances.
+ * Mutable, fluent builder for creating and configuring Bukkit {@link ItemStack} instances.
  *
- * <p>Changes are stored internally and applied when {@link #toItemStack()} is called.
- * Supports item metadata such as names, lore, enchantments, attributes, potion effects,
- * banner patterns, armor trims, skull textures, and other Bukkit components.</p>
+ * <p>Metadata operations update the builder's pending {@link ItemMeta}; stack operations such
+ * as amount and material changes update the underlying stack directly. {@link #toItemStack()}
+ * commits pending metadata and returns the underlying mutable stack. Use {@link #getItem()}
+ * for an independent snapshot without committing to that stack.</p>
  *
- * <p>The builder works on a copy of the provided item and is not thread-safe.
- * Some operations are only available for specific item types and are ignored when
- * unsupported by the underlying {@link ItemMeta}.</p>
+ * <p>Type-specific operations guarded by metadata checks are ignored when the required metadata
+ * is absent. Component editors and other setters delegate validation to Bukkit unless stated
+ * otherwise. Operations are not transactional, and this builder is not thread-safe.</p>
+ *
+ * <pre>{@code
+ * ItemStack sword = ItemBuilder.of(Material.DIAMOND_SWORD)
+ *         .setDisplayName("Champion's Blade")
+ *         .setAttackDamage(12.0)
+ *         .unbreakable()
+ *         .toItemStack();
+ * }</pre>
  */
 @SuppressWarnings({"UnstableApiUsage", "UnusedReturnValue"})
 public class ItemBuilder {
 
     private static final double PLAYER_BASE_ATTACK_DAMAGE = 1.0;
     private static final double PLAYER_BASE_ATTACK_SPEED = 4.0;
+    private static final int MIN_STACK_AMOUNT = 1;
+    private static final int MAX_STACK_AMOUNT = 99;
+    private static final int MAX_PLAYER_NAME_LENGTH = 16;
     private static final NamespacedKey BASE_ATTACK_DAMAGE = NamespacedKey.minecraft("base_attack_damage");
     private static final NamespacedKey BASE_ATTACK_SPEED = NamespacedKey.minecraft("base_attack_speed");
 
     private final ItemStack item;
-    private final Map<Enchantment, Integer> enchantments = new HashMap<>();
-    private final List<PotionEffect> customEffects = new ArrayList<>();
     private ItemMeta itemMeta;
-    private boolean unstackable;
-    private List<Pattern> bannerPatterns;
-
-    private PlayerProfile skullOwnerProfile;
-    private String base64Texture;
-    private Color leatherColor;
-    private Color potionColor;
-    private ArmorTrim armorTrim;
 
     /**
      * Creates an item builder from a material.
      *
+     * <p>The builder creates its own stack.</p>
+     *
      * @param material the item material
+     * @throws IllegalStateException if the item has no metadata
      */
     public ItemBuilder(@NonNull Material material) {
         this(new ItemStack(material));
@@ -85,17 +85,27 @@ public class ItemBuilder {
     /**
      * Creates an item builder with an explicit amount.
      *
+     * <p>The builder creates its own stack. The amount is validated against 1 through 99,
+     * independently of the material default.</p>
+     *
+     * @param material the item material
+     * @param amount   the stack amount
      * @throws IllegalArgumentException if the amount is outside 1 through 99
+     * @throws IllegalStateException    if the item has no metadata
      */
     public ItemBuilder(@NonNull Material material, int amount) {
-        this(new ItemStack(material, validateAmount(material, amount)));
+        this(new ItemStack(material, validateAmount(amount)));
     }
 
     /**
      * Creates an item builder from a material with a display name.
      *
+     * <p>The builder creates its own stack. Supported color codes in the display name are applied
+     * immediately to metadata.</p>
+     *
      * @param material    the item material
      * @param displayName the item display name
+     * @throws IllegalStateException if the item has no metadata
      */
     public ItemBuilder(@NonNull Material material, @NonNull String displayName) {
         this(new ItemStack(material));
@@ -103,12 +113,20 @@ public class ItemBuilder {
     }
 
     /**
-     * Sets a display name with color codes and an explicit amount.
+     * Creates an item builder with an explicit amount and display name.
      *
+     * <p>The builder creates its own stack. The amount is validated against 1 through 99,
+     * independently of the material default. Supported color codes in the display name are applied
+     * immediately to metadata.</p>
+     *
+     * @param material    the item material
+     * @param amount      the stack amount
+     * @param displayName the display name, including supported color codes
      * @throws IllegalArgumentException if the amount is outside 1 through 99
+     * @throws IllegalStateException    if the item has no metadata
      */
     public ItemBuilder(@NonNull Material material, int amount, @NonNull String displayName) {
-        this(new ItemStack(material, validateAmount(material, amount)));
+        this(new ItemStack(material, validateAmount(amount)));
         this.itemMeta.setDisplayName(ColorUtils.colorize(displayName));
     }
 
@@ -118,97 +136,147 @@ public class ItemBuilder {
      * <p>The provided item is copied and will not be modified directly.</p>
      *
      * @param itemStack the source item
+     * @throws IllegalStateException if the item has no metadata
      */
     public ItemBuilder(@NonNull ItemStack itemStack) {
         this.item = itemStack.clone();
-        ItemMeta meta = this.item.getItemMeta();
-
+        var meta = this.item.getItemMeta();
         if (meta == null) {
             throw new IllegalStateException("ItemMeta cannot be null for material: " + itemStack.getType());
         }
-
         this.itemMeta = meta;
-        this.enchantments.putAll(itemStack.getEnchantments());
-
-        if (this.itemMeta instanceof EnchantmentStorageMeta storageMeta) {
-            this.enchantments.putAll(storageMeta.getStoredEnchants());
-        }
     }
 
-    private static int validateAmount(@NonNull Material material, int amount) {
-        if (amount < 1 || amount > 99) {
-            throw new IllegalArgumentException("Amount must be between 1 and 99, but was " + amount);
-        }
-        return amount;
+    /**
+     * Creates a builder for the specified item.
+     *
+     * @param material the item material
+     * @return a new builder
+     * @throws IllegalStateException if the item has no metadata
+     */
+    public static ItemBuilder of(@NonNull Material material) {
+        return new ItemBuilder(material);
     }
 
-    private static void applyCustomTexture(SkullMeta meta, String textureInput) {
-        String url;
-        if (textureInput.startsWith("http://") || textureInput.startsWith("https://")) {
-            url = textureInput;
-        } else if (textureInput.matches("^[a-fA-F0-9]{64}$")) {
-            url = "http://textures.minecraft.net/texture/" + textureInput;
-        } else {
-            String json = new String(Base64.getDecoder().decode(textureInput), StandardCharsets.UTF_8);
-            JsonObject object = JsonParser.parseString(json)
-                    .getAsJsonObject().getAsJsonObject("textures")
-                    .getAsJsonObject("SKIN");
-            url = object.get("url").getAsString();
-        }
-
-        UUID id = UUID.randomUUID();
-        PlayerProfile profile = Bukkit.createPlayerProfile(id, id.toString().substring(0, 16));
-        PlayerTextures textures = profile.getTextures();
-
-        try {
-            textures.setSkin(new URI(url).toURL());
-        } catch (Exception exception) {
-            throw new IllegalArgumentException("Invalid texture URL: " + url, exception);
-        }
-
-        profile.setTextures(textures);
-        meta.setOwnerProfile(profile);
+    /**
+     * Creates a builder for the specified item.
+     *
+     * <p>Validates the amount against 1 through 99, independently of the material default.</p>
+     *
+     * @param material the item material
+     * @param amount   the stack amount, from 1 through 99
+     * @return a new builder
+     * @throws IllegalStateException    if the item has no metadata
+     * @throws IllegalArgumentException if the amount is outside 1 through 99
+     */
+    public static ItemBuilder of(@NonNull Material material, int amount) {
+        return new ItemBuilder(material, amount);
     }
 
-    private static boolean isLeatherDyeable(Material material) {
-        return switch (material) {
-            case LEATHER_HELMET, LEATHER_CHESTPLATE, LEATHER_LEGGINGS,
-                 LEATHER_BOOTS, LEATHER_HORSE_ARMOR -> true;
-            default -> false;
-        };
+    /**
+     * Creates a builder for the specified item.
+     *
+     * @param material    the item material
+     * @param displayName the display name, including supported color codes
+     * @return a new builder
+     * @throws IllegalStateException if the item has no metadata
+     */
+    public static ItemBuilder of(@NonNull Material material, @NonNull String displayName) {
+        return new ItemBuilder(material, displayName);
+    }
+
+    /**
+     * Creates a builder for the specified item.
+     *
+     * @param itemStack the source stack, which is copied
+     * @return a new builder
+     * @throws IllegalStateException if the item has no metadata
+     */
+    public static ItemBuilder of(@NonNull ItemStack itemStack) {
+        return new ItemBuilder(itemStack);
+    }
+
+    /**
+     * Creates a player head from a player name or custom texture.
+     *
+     * <p>For the string overload, selection is based only on length: at most 16 characters is
+     * treated as a player name, otherwise as a texture. Use {@link #setCustomSkullTexture(String)}
+     * to select texture handling explicitly.</p>
+     *
+     * @param textureOrPlayer the player name or texture input; strings longer than 16 characters are treated as textures
+     * @return a new builder
+     */
+    public static ItemBuilder skull(@NonNull String textureOrPlayer) {
+        var builder = new ItemBuilder(Material.PLAYER_HEAD);
+        return textureOrPlayer.length() > MAX_PLAYER_NAME_LENGTH
+                ? builder.setCustomSkullTexture(textureOrPlayer)
+                : builder.setSkullOwner(textureOrPlayer);
+    }
+
+    /**
+     * Creates a player head owned by the specified player.
+     *
+     * @param playerId the owner UUID
+     * @return a new builder
+     */
+    public static ItemBuilder skull(@NonNull UUID playerId) {
+        return new ItemBuilder(Material.PLAYER_HEAD).setSkullOwner(playerId);
+    }
+
+    /**
+     * Applies a configuration action to this builder.
+     *
+     * <p>The action runs synchronously against this instance. If it throws, the exception propagates
+     * and earlier mutations are not rolled back.</p>
+     *
+     * @param action the configuration action
+     * @return this builder
+     */
+    public ItemBuilder apply(@NonNull Consumer<ItemBuilder> action) {
+        action.accept(this);
+        return this;
     }
 
     /**
      * Sets the item name.
      *
+     * <p>Applies supported color codes to the item-name component, distinct from the display name.
+     * Use {@link #setDisplayName(String)} to configure the latter.</p>
+     *
      * @param name the item name
      * @return this builder
      */
     public ItemBuilder setItemName(@NonNull String name) {
-        this.itemMeta.setItemName(ColorUtils.colorize(name));
+        itemMeta.setItemName(ColorUtils.colorize(name));
         return this;
     }
 
     /**
      * Sets the item display name.
      *
+     * <p>Applies supported color codes to the display name. Does not change the item-name
+     * component.</p>
+     *
      * @param displayName the display name
      * @return this builder
      */
     public ItemBuilder setDisplayName(@NonNull String displayName) {
-        this.itemMeta.setDisplayName(ColorUtils.colorize(displayName));
+        itemMeta.setDisplayName(ColorUtils.colorize(displayName));
         return this;
     }
 
     /**
      * Adds multiple lore lines to the item.
      *
-     * @param lines the lore lines to add
+     * <p>Preserves existing lines and appends the supplied lines in order after applying supported
+     * color codes.</p>
+     *
+     * @param lines the lore lines to add; {@code null} or empty input is ignored
      * @return this builder
      */
     public ItemBuilder addLore(@Nullable List<String> lines) {
         if (lines == null || lines.isEmpty()) return this;
-        List<String> lore = itemMeta.getLore() != null ? new ArrayList<>(itemMeta.getLore()) : new ArrayList<>();
+        var lore = itemMeta.getLore() != null ? new ArrayList<>(itemMeta.getLore()) : new ArrayList<String>();
         lore.addAll(ColorUtils.colorize(lines));
         itemMeta.setLore(lore);
         return this;
@@ -217,7 +285,10 @@ public class ItemBuilder {
     /**
      * Adds one or more lore lines to the item.
      *
-     * @param lines the lore lines to add
+     * <p>Preserves existing lines and appends the supplied lines in order after applying supported
+     * color codes.</p>
+     *
+     * @param lines the lore lines to add; {@code null} or empty input is ignored
      * @return this builder
      */
     public ItemBuilder addLore(String... lines) {
@@ -227,7 +298,9 @@ public class ItemBuilder {
     /**
      * Sets the item lore, replacing any existing lore.
      *
-     * @param lines the lore lines
+     * <p>Replaces existing lore rather than appending to it. Supplied text is colorized.</p>
+     *
+     * @param lines the lore lines; {@code null} or empty input clears the lore
      * @return this builder
      */
     public ItemBuilder setLore(@Nullable List<String> lines) {
@@ -242,7 +315,9 @@ public class ItemBuilder {
     /**
      * Sets the item lore, replacing any existing lore.
      *
-     * @param lines the lore lines
+     * <p>Replaces existing lore rather than appending to it. Supplied text is colorized.</p>
+     *
+     * @param lines the lore lines; {@code null} or empty input clears the lore
      * @return this builder
      */
     public ItemBuilder setLore(String... lines) {
@@ -271,13 +346,16 @@ public class ItemBuilder {
     /**
      * Replaces a lore line at the given index.
      *
+     * <p>Uses a zero-based index into the current lore; the replacement is colorized. Other lines
+     * are retained.</p>
+     *
      * @param index the lore line index
      * @param line  the replacement line
      * @return this builder
      * @throws IndexOutOfBoundsException if the index does not exist
      */
-    public ItemBuilder setLore(int index, String line) {
-        List<String> lore = itemMeta.getLore();
+    public ItemBuilder setLore(int index, @NonNull String line) {
+        var lore = itemMeta.getLore();
         if (lore == null || index < 0 || index >= lore.size()) {
             throw new IndexOutOfBoundsException("Invalid lore index: " + index);
         }
@@ -287,13 +365,20 @@ public class ItemBuilder {
     }
 
     /**
-     * @throws IllegalArgumentException if the amount is below one or above the configured
-     *                                  maximum stack size, which defaults to 99 for this check
+     * Sets the stack amount.
+     *
+     * <p>Validates against the current metadata stack-size override, or 99 when absent; this is not
+     * a check against the material default. Later changes to the maximum do not revalidate the
+     * amount.</p>
+     *
+     * @param amount the stack amount
+     * @return this builder
+     * @throws IllegalArgumentException if the amount is outside the permitted range
      */
     public ItemBuilder setAmount(int amount) {
-        int effectiveMax = itemMeta.hasMaxStackSize() ? itemMeta.getMaxStackSize() : 99;
-        if (amount < 1 || amount > effectiveMax) {
-            throw new IllegalArgumentException("Amount must be between 1 and " + effectiveMax);
+        var effectiveMax = itemMeta.hasMaxStackSize() ? itemMeta.getMaxStackSize() : MAX_STACK_AMOUNT;
+        if (amount < MIN_STACK_AMOUNT || amount > effectiveMax) {
+            throw new IllegalArgumentException("Amount must be between " + MIN_STACK_AMOUNT + " and " + effectiveMax);
         }
         item.setAmount(amount);
         return this;
@@ -301,6 +386,8 @@ public class ItemBuilder {
 
     /**
      * Sets the maximum stack size of the item.
+     *
+     * <p>Changes the metadata limit only; the existing stack amount is not adjusted.</p>
      *
      * @param size the maximum stack size
      * @return this builder
@@ -311,9 +398,37 @@ public class ItemBuilder {
     }
 
     /**
+     * Sets the maximum stack size to one or clears the custom stack size.
+     *
+     * <p>Enabling sets the maximum stack size to {@code 1}. Disabling removes the explicit override
+     * rather than restoring a previous custom limit. The current amount is not adjusted.</p>
+     *
+     * @param unstackable whether to enforce a stack size of one
+     * @return this builder
+     */
+    public ItemBuilder setUnstackable(boolean unstackable) {
+        itemMeta.setMaxStackSize(unstackable ? MIN_STACK_AMOUNT : null);
+        return this;
+    }
+
+    /**
+     * Makes the item unstackable.
+     *
+     * <p>Equivalent to {@link #setUnstackable(boolean)} with {@code true}.</p>
+     *
+     * @return this builder
+     */
+    public ItemBuilder unstackable() {
+        return setUnstackable(true);
+    }
+
+    /**
      * Sets the durability damage.
      *
      * <p>Ignored if the item does not support durability.</p>
+     *
+     * <p>The value represents durability already consumed, not durability remaining. No additional
+     * bounds checking is performed by this builder.</p>
      *
      * @param damage the durability damage
      * @return this builder
@@ -330,6 +445,8 @@ public class ItemBuilder {
      *
      * <p>Ignored if the item does not support durability.</p>
      *
+     * <p>Changes the maximum damage capacity without explicitly resetting existing damage.</p>
+     *
      * @param maxDurability the maximum durability
      * @return this builder
      */
@@ -345,13 +462,17 @@ public class ItemBuilder {
      *
      * <p>Ignored if the item does not support durability.</p>
      *
-     * @param percent the remaining durability percentage
+     * <p>Uses the custom maximum durability when present, otherwise the material default. Damage is
+     * rounded to the nearest integer and capped at maximum durability minus one. The fraction is not
+     * validated or clamped at the lower damage bound.</p>
+     *
+     * @param percent the remaining durability fraction, where {@code 1.0} is full durability
      * @return this builder
      */
     public ItemBuilder setDurabilityPercent(double percent) {
         if (!(itemMeta instanceof Damageable damageable)) return this;
-        int maxDurability = damageable.hasMaxDamage() ? damageable.getMaxDamage() : item.getType().getMaxDurability();
-        int damage = (int) Math.round(maxDurability * (1.0 - percent));
+        var maxDurability = damageable.hasMaxDamage() ? damageable.getMaxDamage() : item.getType().getMaxDurability();
+        var damage = (int) Math.round(maxDurability * (1.0 - percent));
         damageable.setDamage(Math.min(damage, maxDurability - 1));
         return this;
     }
@@ -367,21 +488,22 @@ public class ItemBuilder {
         return this;
     }
 
+    /**
+     * Makes the item unbreakable.
+     *
+     * <p>Equivalent to {@link #setUnbreakable(boolean)} with {@code true}.</p>
+     *
+     * @return this builder
+     */
     public ItemBuilder unbreakable() {
         return setUnbreakable(true);
     }
 
-    public ItemBuilder setUnstackable(boolean unstackable) {
-        this.unstackable = unstackable;
-        return this;
-    }
-
-    public ItemBuilder unstackable() {
-        return setUnstackable(true);
-    }
-
     /**
-     * Sets whether the item can be placed in lava or fire without being destroyed.
+     * Sets fire damage resistance, or clears the damage resistance override.
+     *
+     * <p>Enabling replaces any existing resistance tag with {@link DamageTypeTags#IS_FIRE};
+     * disabling clears the tag, even if it previously represented another damage type.</p>
      *
      * @param fireResistant whether the item should resist fire damage
      * @return this builder
@@ -391,6 +513,13 @@ public class ItemBuilder {
         return this;
     }
 
+    /**
+     * Makes the item resistant to fire damage.
+     *
+     * <p>Equivalent to {@link #setFireResistant(boolean)} with {@code true}.</p>
+     *
+     * @return this builder
+     */
     public ItemBuilder fireResistant() {
         return setFireResistant(true);
     }
@@ -398,7 +527,10 @@ public class ItemBuilder {
     /**
      * Sets the damage resistance tag of the item.
      *
-     * @param tag the damage type tag that the item resists
+     * <p>Replaces the resistance tag rather than combining it with existing resistance. This
+     * configures the item, not the entity holding it.</p>
+     *
+     * @param tag the damage type tag that the item resists, or {@code null} to clear it
      * @return this builder
      */
     public ItemBuilder setDamageResistant(@Nullable Tag<DamageType> tag) {
@@ -409,6 +541,9 @@ public class ItemBuilder {
     /**
      * Sets whether the item has gliding behavior.
      *
+     * <p>Configures gliding behavior only; it does not configure the equipment slot. See {@link
+     * #editEquippable(Consumer)}.</p>
+     *
      * @param glider whether the item should behave as a glider
      * @return this builder
      */
@@ -417,12 +552,22 @@ public class ItemBuilder {
         return this;
     }
 
+    /**
+     * Enables gliding behavior.
+     *
+     * <p>Equivalent to {@link #setGlider(boolean)} with {@code true}.</p>
+     *
+     * @return this builder
+     */
     public ItemBuilder glider() {
         return setGlider(true);
     }
 
     /**
      * Sets whether the item tooltip is hidden.
+     *
+     * <p>Controls the entire tooltip, rather than individual sections. See {@link
+     * #addItemFlag(ItemFlag...)} for selective hiding.</p>
      *
      * @param hideTooltip whether the tooltip should be hidden
      * @return this builder
@@ -432,6 +577,13 @@ public class ItemBuilder {
         return this;
     }
 
+    /**
+     * Hides the item tooltip.
+     *
+     * <p>Equivalent to {@link #setHideTooltip(boolean)} with {@code true}.</p>
+     *
+     * @return this builder
+     */
     public ItemBuilder hideTooltip() {
         return setHideTooltip(true);
     }
@@ -439,10 +591,10 @@ public class ItemBuilder {
     /**
      * Sets the rarity of the item.
      *
-     * @param rarity the item rarity
+     * @param rarity the item rarity, or {@code null} to clear the override
      * @return this builder
      */
-    public ItemBuilder setRarity(ItemRarity rarity) {
+    public ItemBuilder setRarity(@Nullable ItemRarity rarity) {
         itemMeta.setRarity(rarity);
         return this;
     }
@@ -459,7 +611,11 @@ public class ItemBuilder {
     }
 
     /**
-     * Sets the item's custom model data, or {@code null} to remove it.
+     * Sets the custom model data float list to a single value, or removes the entire component with {@code null}.
+     *
+     * <p>A non-null value replaces only the float list; other fields of the component are retained.
+     * The integer is converted to a float, which may lose precision for large values. Use {@link
+     * #editCustomModelData(Consumer)} for other fields.</p>
      *
      * @param data the custom model data value, or {@code null} to remove it
      * @return this builder
@@ -469,8 +625,7 @@ public class ItemBuilder {
             itemMeta.setCustomModelDataComponent(null);
             return this;
         }
-
-        CustomModelDataComponent component = itemMeta.getCustomModelDataComponent();
+        var component = itemMeta.getCustomModelDataComponent();
         component.setFloats(List.of((float) data));
         itemMeta.setCustomModelDataComponent(component);
         return this;
@@ -490,6 +645,9 @@ public class ItemBuilder {
     /**
      * Adds or replaces persistent data on the item.
      *
+     * <p>A write to an existing key replaces its stored value. The value is associated with the item
+     * metadata, not a global store.</p>
+     *
      * @param key   the persistent data key
      * @param type  the persistent data type
      * @param value the value to store
@@ -505,6 +663,8 @@ public class ItemBuilder {
     /**
      * Removes persistent data from the item.
      *
+     * <p>Removing a key that is not present has no effect.</p>
+     *
      * @param key the persistent data key
      * @return this builder
      */
@@ -514,41 +674,60 @@ public class ItemBuilder {
     }
 
     /**
-     * Adds an enchantment to the item.
+     * Adds or replaces an enchantment, ignoring vanilla level restrictions.
+     *
+     * <p>Enchanted books receive stored enchantments instead.</p>
      *
      * @param enchantment the enchantment
      * @param level       the enchantment level
      * @return this builder
      */
-    public ItemBuilder addEnchantment(Enchantment enchantment, int level) {
-        enchantments.put(enchantment, level);
+    public ItemBuilder addEnchantment(@NonNull Enchantment enchantment, int level) {
+        if (itemMeta instanceof EnchantmentStorageMeta storageMeta) {
+            storageMeta.addStoredEnchant(enchantment, level, true);
+        } else {
+            itemMeta.addEnchant(enchantment, level, true);
+        }
         return this;
     }
 
     /**
      * Adds multiple enchantments to the item.
      *
+     * <p>Applies each entry using {@link #addEnchantment(Enchantment, int)}, preserving enchantments
+     * not mentioned in the map. This is not an atomic operation.</p>
+     *
      * @param enchantments the enchantments to add
      * @return this builder
      */
-    public ItemBuilder addEnchantments(Map<Enchantment, Integer> enchantments) {
-        this.enchantments.putAll(enchantments);
+    public ItemBuilder addEnchantments(@NonNull Map<Enchantment, Integer> enchantments) {
+        enchantments.forEach(this::addEnchantment);
         return this;
     }
 
     /**
-     * Removes an enchantment from the item.
+     * Removes an enchantment, including stored enchantments on enchanted books.
+     *
+     * <p>Removes a stored enchantment for enchanted-book metadata, or a regular enchantment
+     * otherwise. An absent enchantment is ignored.</p>
      *
      * @param enchantment the enchantment to remove
      * @return this builder
      */
-    public ItemBuilder removeEnchantment(Enchantment enchantment) {
-        enchantments.remove(enchantment);
+    public ItemBuilder removeEnchantment(@NonNull Enchantment enchantment) {
+        if (itemMeta instanceof EnchantmentStorageMeta storageMeta) {
+            storageMeta.removeStoredEnchant(enchantment);
+        } else {
+            itemMeta.removeEnchant(enchantment);
+        }
         return this;
     }
 
     /**
      * Sets whether the item displays an enchantment glint override.
+     *
+     * <p>Both values explicitly override the normal enchantment-driven glint. This does not add or
+     * remove enchantments.</p>
      *
      * @param glint whether the enchantment glint should be displayed
      * @return this builder
@@ -560,6 +739,9 @@ public class ItemBuilder {
 
     /**
      * Displays an enchantment glint on the item without enchantments.
+     *
+     * <p>Equivalent to {@link #setEnchantmentGlint(boolean)} with {@code true}; no enchantment is
+     * added.</p>
      *
      * @return this builder
      */
@@ -590,7 +772,9 @@ public class ItemBuilder {
     }
 
     /**
-     * Adds all item flags to hide default vanilla item tooltips.
+     * Adds all available item flags.
+     *
+     * <p>Use {@link #hideTooltip()} to hide the entire tooltip.</p>
      *
      * @return this builder
      */
@@ -599,66 +783,55 @@ public class ItemBuilder {
     }
 
     /**
-     * Adds or replaces an attribute modifier on the item.
+     * Removes all attribute modifiers, including inherited material defaults.
      *
-     * <p>Preserves the item's other modifiers, including inherited material defaults.
-     * Replaces the modifier for this attribute if its {@link NamespacedKey} matches.</p>
+     * <p>Writes an empty modifier collection rather than resetting to material defaults. Subsequent
+     * attribute additions operate on that collection.</p>
      *
-     * @param attribute the attribute affected by the modifier
-     * @param modifier  the attribute modifier
      * @return this builder
      */
-    public ItemBuilder addAttributeModifier(Attribute attribute, AttributeModifier modifier) {
-        Objects.requireNonNull(attribute, "attribute");
-        var key = modifier.getKey();
-        var modifiers = attributeModifiers();
-        modifiers.get(attribute).removeIf(existing -> existing.getKey().equals(key));
-        modifiers.put(attribute, modifier);
-        // ponytail: kept — vanilla armor can share one key across multiple attributes.
-        itemMeta.setAttributeModifiers(modifiers);
+    public ItemBuilder clearAttributes() {
+        itemMeta.setAttributeModifiers(LinkedHashMultimap.create());
         return this;
     }
 
-    private LinkedHashMultimap<Attribute, AttributeModifier> attributeModifiers() {
-        var explicit = itemMeta.getAttributeModifiers();
-        if (explicit != null) {
-            return LinkedHashMultimap.create(explicit);
-        }
-
-        var modifiers = LinkedHashMultimap.<Attribute, AttributeModifier>create();
-        // ponytail: kept — Spigot's slot-filtered defaults lose the original slot groups.
-        var source = CraftItemStack.asNMSCopy(item);
-        var current = source.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
-        if (current.modifiers().isEmpty()) {
-            return modifiers;
-        }
-
-        var defaults = source.getPrototype().getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
-        for (var entry : defaults.modifiers()) {
-            var attribute = CraftAttribute.minecraftToBukkit(entry.attribute().value());
-            var modifier = CraftAttributeInstance.convert(entry.modifier());
-            var slotGroup = CraftEquipmentSlot.getSlot(entry.slot());
-            modifiers.put(attribute,
-                    new AttributeModifier(modifier.getKey(), modifier.getAmount(), modifier.getOperation(), slotGroup));
-        }
-        return modifiers;
+    /**
+     * Adds or replaces a flat attribute modifier.
+     *
+     * <p>Uses {@link AttributeModifier.Operation#ADD_NUMBER}. Repeated calls for the same attribute
+     * and slot group replace the generated modifier rather than accumulating it.</p>
+     *
+     * @param attribute the affected attribute
+     * @param amount    the additive amount
+     * @param slotGroup the equipment slots where the modifier applies
+     * @return this builder
+     */
+    public ItemBuilder addAttribute(@NonNull Attribute attribute, double amount, @NonNull EquipmentSlotGroup slotGroup) {
+        return addAttributeModifier(attribute, amount, AttributeModifier.Operation.ADD_NUMBER, slotGroup);
     }
 
-    private void removeAttributeModifier(Attribute attribute, NamespacedKey key) {
-        var modifiers = itemMeta.getAttributeModifiers(attribute);
-        if (modifiers == null) {
-            return;
-        }
-        for (var modifier : modifiers) {
-            if (modifier.getKey().equals(key)) {
-                itemMeta.removeAttributeModifier(attribute, modifier);
-                return;
-            }
-        }
+    /**
+     * Adds or replaces a base-relative attribute modifier.
+     *
+     * <p>Uses {@link AttributeModifier.Operation#ADD_SCALAR}; pass a fraction, not a whole
+     * percentage. Repeated calls for the same attribute and slot group replace the generated
+     * modifier, including one created by {@link #addAttribute(Attribute, double,
+     * EquipmentSlotGroup)}.</p>
+     *
+     * @param attribute the affected attribute
+     * @param percent   the fractional increase, where {@code 0.2} represents 20%
+     * @param slotGroup the equipment slots where the modifier applies
+     * @return this builder
+     */
+    public ItemBuilder addAttributePercent(@NonNull Attribute attribute, double percent, @NonNull EquipmentSlotGroup slotGroup) {
+        return addAttributeModifier(attribute, percent, AttributeModifier.Operation.ADD_SCALAR, slotGroup);
     }
 
     /**
      * Adds an attribute modifier using the provided values and a deterministic namespaced key.
+     *
+     * <p>The generated key is scoped to the plugin, attribute and slot group, not the operation.
+     * Reusing the same attribute and slot group replaces the previous generated modifier.</p>
      *
      * @param attribute the attribute affected by the modifier
      * @param amount    the modifier amount
@@ -667,23 +840,45 @@ public class ItemBuilder {
      * @return this builder
      */
     public ItemBuilder addAttributeModifier(
-            Attribute attribute,
+            @NonNull Attribute attribute,
             double amount,
             AttributeModifier.Operation operation,
-            EquipmentSlotGroup slotGroup
+            @NonNull EquipmentSlotGroup slotGroup
     ) {
         var key = attributeModifierKey(attribute, slotGroup);
         var modifier = new AttributeModifier(key, amount, operation, slotGroup);
         return addAttributeModifier(attribute, modifier);
     }
 
-    private NamespacedKey attributeModifierKey(Attribute attribute, EquipmentSlotGroup slotGroup) {
-        var keyName = attribute.getKeyOrThrow().getKey() + "_" + slotGroup.toString().toLowerCase(Locale.ROOT);
-        return new NamespacedKey(PluginContext.get(), keyName);
+    /**
+     * Adds or replaces an attribute modifier on the item.
+     *
+     * <p>Preserves the item's other modifiers, including inherited material defaults.
+     * Replaces the modifier for this attribute if its {@link NamespacedKey} matches.</p>
+     *
+     * <p>Modifier identity is the attribute and namespaced key together. Matching keys on other
+     * attributes are preserved. Existing explicit modifiers take precedence over inherited
+     * defaults.</p>
+     *
+     * @param attribute the attribute affected by the modifier
+     * @param modifier  the attribute modifier
+     * @return this builder
+     */
+    public ItemBuilder addAttributeModifier(@NonNull Attribute attribute, @NonNull AttributeModifier modifier) {
+        var key = modifier.getKey();
+        var modifiers = attributeModifiers();
+        modifiers.get(attribute).removeIf(existing -> existing.getKey().equals(key));
+        modifiers.put(attribute, modifier);
+        itemMeta.setAttributeModifiers(modifiers);
+        return this;
     }
 
     /**
      * Sets a vanilla player's main-hand attack damage before other bonuses or combat modifiers.
+     *
+     * <p>Accounts for the vanilla player base of 1 health point by storing the difference as a
+     * main-hand additive modifier. Replaces the vanilla-keyed modifier and removes the legacy
+     * plugin-keyed modifier; unrelated modifiers are retained.</p>
      *
      * @param damage damage in health points, including the player's base damage
      * @return this builder
@@ -695,6 +890,10 @@ public class ItemBuilder {
 
     /**
      * Sets a vanilla player's main-hand attack recharge rate before other modifiers.
+     *
+     * <p>Accounts for the vanilla player base of 4 attacks per second by storing the difference as a
+     * main-hand additive modifier. Replaces the vanilla-keyed modifier and removes the legacy
+     * plugin-keyed modifier; unrelated modifiers are retained.</p>
      *
      * @param speed full attack charges per second, including the player's base attack speed
      * @return this builder
@@ -716,20 +915,62 @@ public class ItemBuilder {
         var modifier = new AttributeModifier(
                 key, value - playerBaseValue, AttributeModifier.Operation.ADD_NUMBER, slotGroup);
         addAttributeModifier(attribute, modifier);
-        // ponytail: kept — stacks built by the old setter can still carry its plugin key.
         removeAttributeModifier(attribute, previousKey);
         return this;
     }
 
+    private LinkedHashMultimap<Attribute, AttributeModifier> attributeModifiers() {
+        var explicit = itemMeta.getAttributeModifiers();
+        if (explicit != null) {
+            return LinkedHashMultimap.create(explicit);
+        }
+
+        var modifiers = LinkedHashMultimap.<Attribute, AttributeModifier>create();
+        var source = CraftItemStack.asNMSCopy(item);
+        var current = source.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        if (current.modifiers().isEmpty()) {
+            return modifiers;
+        }
+
+        var defaults = source.getPrototype().getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+        for (var entry : defaults.modifiers()) {
+            var attribute = CraftAttribute.minecraftToBukkit(entry.attribute().value());
+            var modifier = CraftAttributeInstance.convert(entry.modifier());
+            var slotGroup = CraftEquipmentSlot.getSlot(entry.slot());
+            modifiers.put(attribute,
+                    new AttributeModifier(modifier.getKey(), modifier.getAmount(), modifier.getOperation(), slotGroup));
+        }
+        return modifiers;
+    }
+
+    private void removeAttributeModifier(Attribute attribute, NamespacedKey key) {
+        var modifiers = itemMeta.getAttributeModifiers(attribute);
+        if (modifiers == null) return;
+        for (var modifier : modifiers) {
+            if (modifier.getKey().equals(key)) {
+                itemMeta.removeAttributeModifier(attribute, modifier);
+                return;
+            }
+        }
+    }
+
+    private NamespacedKey attributeModifierKey(Attribute attribute, EquipmentSlotGroup slotGroup) {
+        var keyName = attribute.getKeyOrThrow().getKey() + "_" + slotGroup.toString().toLowerCase(Locale.ROOT);
+        return new NamespacedKey(PluginContext.get(), keyName);
+    }
+
     /**
-     * Modifies the item's equippable component.
+     * Configures the item's equipment slot and related equipping behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editEquippable(@NonNull Consumer<EquippableComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        EquippableComponent equippable = itemMeta.getEquippable();
+        var equippable = itemMeta.getEquippable();
         consumer.accept(equippable);
         itemMeta.setEquippable(equippable);
         return this;
@@ -739,6 +980,9 @@ public class ItemBuilder {
      * Prevents the item from being equipped through normal equippable behavior.
      *
      * <p>The item is assigned to the hand slot and marked as non-dispensable.</p>
+     *
+     * <p>This is not a general inventory or equipment-event restriction; it only changes the
+     * equippable component.</p>
      *
      * @return this builder
      */
@@ -750,28 +994,34 @@ public class ItemBuilder {
     }
 
     /**
-     * Modifies the item's food component.
+     * Configures the item's nutrition and saturation properties.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editFood(@NonNull Consumer<FoodComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        FoodComponent food = itemMeta.getFood();
+        var food = itemMeta.getFood();
         consumer.accept(food);
         itemMeta.setFood(food);
         return this;
     }
 
     /**
-     * Modifies the item's tool component.
+     * Configures the item's mining rules and tool behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editTool(@NonNull Consumer<ToolComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        ToolComponent tool = itemMeta.getTool();
+        var tool = itemMeta.getTool();
         consumer.accept(tool);
         itemMeta.setTool(tool);
         return this;
@@ -786,110 +1036,134 @@ public class ItemBuilder {
      * It does <b>not</b> define the attack damage dealt to entities. To configure entity attack damage,
      * use {@link #setAttackDamage(double)}.</p>
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editWeapon(@NonNull Consumer<WeaponComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        WeaponComponent weapon = itemMeta.getWeapon();
+        var weapon = itemMeta.getWeapon();
         consumer.accept(weapon);
         itemMeta.setWeapon(weapon);
         return this;
     }
 
     /**
-     * Modifies the item's piercing weapon component (spears, projectiles).
+     * Configures the item's piercing attack behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editPiercingWeapon(@NonNull Consumer<PiercingWeaponComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        PiercingWeaponComponent piercing = itemMeta.getPiercingWeapon();
+        var piercing = itemMeta.getPiercingWeapon();
         consumer.accept(piercing);
         itemMeta.setPiercingWeapon(piercing);
         return this;
     }
 
     /**
-     * Modifies the item's kinetic weapon component (maces, charge weapons).
+     * Configures the item's kinetic attack behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editKineticWeapon(@NonNull Consumer<KineticWeaponComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        KineticWeaponComponent kinetic = itemMeta.getKineticWeapon();
+        var kinetic = itemMeta.getKineticWeapon();
         consumer.accept(kinetic);
         itemMeta.setKineticWeapon(kinetic);
         return this;
     }
 
     /**
-     * Modifies the item's attack range component (reach distance and margins).
+     * Configures the item's attack reach and range margins.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editAttackRange(@NonNull Consumer<AttackRangeComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        AttackRangeComponent attackRange = itemMeta.getAttackRange();
+        var attackRange = itemMeta.getAttackRange();
         consumer.accept(attackRange);
         itemMeta.setAttackRange(attackRange);
         return this;
     }
 
     /**
-     * Modifies the item's attack blocking component (shields, defensive items).
+     * Configures the item's attack-blocking behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editBlocksAttacks(@NonNull Consumer<BlocksAttacksComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        BlocksAttacksComponent blocksAttacks = itemMeta.getBlocksAttacks();
+        var blocksAttacks = itemMeta.getBlocksAttacks();
         consumer.accept(blocksAttacks);
         itemMeta.setBlocksAttacks(blocksAttacks);
         return this;
     }
 
     /**
-     * Modifies the item's swing animation component.
+     * Configures the item's swing animation behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editSwingAnimation(@NonNull Consumer<SwingAnimationComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        SwingAnimationComponent swing = itemMeta.getSwingAnimation();
+        var swing = itemMeta.getSwingAnimation();
         consumer.accept(swing);
         itemMeta.setSwingAnimation(swing);
         return this;
     }
 
     /**
-     * Modifies the item's use effects component.
+     * Configures the item's effects associated with item use.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editUseEffects(@NonNull Consumer<UseEffectsComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        UseEffectsComponent useEffects = itemMeta.getUseEffects();
+        var useEffects = itemMeta.getUseEffects();
         consumer.accept(useEffects);
         itemMeta.setUseEffects(useEffects);
         return this;
     }
 
     /**
-     * Modifies the item's custom model data component (floats, strings, flags, colors).
+     * Configures the item's custom model data fields, including floats, flags, strings and colors.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editCustomModelData(@NonNull Consumer<CustomModelDataComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        CustomModelDataComponent component = itemMeta.getCustomModelDataComponent();
+        var component = itemMeta.getCustomModelDataComponent();
         consumer.accept(component);
         itemMeta.setCustomModelDataComponent(component);
         return this;
@@ -898,7 +1172,7 @@ public class ItemBuilder {
     /**
      * Sets the minimum attack charge required to strike with this item.
      *
-     * @param charge minimum charge fraction (between 0.0 and 1.0), or null to clear
+     * @param charge minimum charge fraction (between 0.0 and 1.0), or {@code null} to clear
      * @return this builder
      */
     public ItemBuilder setMinimumAttackCharge(@Nullable Float charge) {
@@ -909,7 +1183,7 @@ public class ItemBuilder {
     /**
      * Sets the break sound played when the item runs out of durability.
      *
-     * @param sound the break sound, or null to clear
+     * @param sound the break sound, or {@code null} to clear
      * @return this builder
      */
     public ItemBuilder setBreakSound(@Nullable Sound sound) {
@@ -920,7 +1194,7 @@ public class ItemBuilder {
     /**
      * Sets the custom damage type dealt by this item.
      *
-     * @param damageType the damage type, or null to clear
+     * @param damageType the damage type, or {@code null} to clear
      * @return this builder
      */
     public ItemBuilder setDamageType(@Nullable DamageType damageType) {
@@ -929,42 +1203,51 @@ public class ItemBuilder {
     }
 
     /**
-     * Modifies the item's jukebox playable component.
+     * Configures the item's jukebox playback configuration.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editJukeboxPlayable(@NonNull Consumer<JukeboxPlayableComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        JukeboxPlayableComponent jukebox = itemMeta.getJukeboxPlayable();
+        var jukebox = itemMeta.getJukeboxPlayable();
         consumer.accept(jukebox);
         itemMeta.setJukeboxPlayable(jukebox);
         return this;
     }
 
     /**
-     * Modifies the item's use cooldown component.
+     * Configures the item's item-use cooldown configuration.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editUseCooldown(@NonNull Consumer<UseCooldownComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        UseCooldownComponent cooldown = itemMeta.getUseCooldown();
+        var cooldown = itemMeta.getUseCooldown();
         consumer.accept(cooldown);
         itemMeta.setUseCooldown(cooldown);
         return this;
     }
 
     /**
-     * Modifies the item's consumable component.
+     * Configures the item's consumption behavior.
      *
-     * @param consumer the component modifier
+     * <p>The consumer receives the component snapshot synchronously. The edited component is written
+     * back only after the consumer returns normally; retaining it is not a way to make subsequent
+     * builder changes.</p>
+     *
+     * @param consumer the action applied to the component before it is written back
      * @return this builder
      */
     public ItemBuilder editConsumable(@NonNull Consumer<ConsumableComponent> consumer) {
-        Objects.requireNonNull(consumer, "consumer cannot be null");
-        ConsumableComponent consumable = itemMeta.getConsumable();
+        var consumable = itemMeta.getConsumable();
         consumer.accept(consumable);
         itemMeta.setConsumable(consumable);
         return this;
@@ -973,7 +1256,7 @@ public class ItemBuilder {
     /**
      * Sets the item returned after consuming or using this item.
      *
-     * @param remainder the remaining item
+     * @param remainder the remaining item, or {@code null} to clear the component
      * @return this builder
      */
     public ItemBuilder setUseRemainder(@Nullable ItemStack remainder) {
@@ -984,7 +1267,7 @@ public class ItemBuilder {
     /**
      * Sets the item's enchantability value.
      *
-     * @param value the enchantability value
+     * @param value the enchantability value, or {@code null} to clear the override
      * @return this builder
      */
     public ItemBuilder setEnchantable(@Nullable Integer value) {
@@ -997,14 +1280,17 @@ public class ItemBuilder {
      *
      * <p>Ignored if the item is not a bundle.</p>
      *
+     * <p>Entries are processed in argument order. Null entries and air stacks are skipped; existing
+     * bundle contents are retained. The varargs array itself must not be null.</p>
+     *
      * @param items the items to add
      * @return this builder
      */
     public ItemBuilder addBundleItems(ItemStack... items) {
-        if (this.itemMeta instanceof BundleMeta bundleMeta) {
-            for (ItemStack item : items) {
-                if (item != null && !item.getType().isAir()) {
-                    bundleMeta.addItem(item);
+        if (itemMeta instanceof BundleMeta bundleMeta) {
+            for (var entry : items) {
+                if (entry != null && !entry.getType().isAir()) {
+                    bundleMeta.addItem(entry);
                 }
             }
         }
@@ -1012,26 +1298,34 @@ public class ItemBuilder {
     }
 
     /**
-     * Adds a custom potion effect.
+     * Adds or replaces a custom potion effect.
+     *
+     * <p>Ignored if the metadata does not support potion effects.</p>
+     *
+     * <p>An existing custom effect of the same type is overwritten. The base potion type is not
+     * changed.</p>
      *
      * @param effect the potion effect
      * @return this builder
      */
-    public ItemBuilder addPotionEffect(PotionEffect effect) {
-        this.customEffects.add(effect);
+    public ItemBuilder addPotionEffect(@NonNull PotionEffect effect) {
+        if (itemMeta instanceof PotionMeta potionMeta) {
+            potionMeta.addCustomEffect(effect, true);
+        }
         return this;
     }
 
     /**
      * Sets the potion display color.
      *
+     * <p>Ignored if the metadata does not support potion colors.</p>
+     *
      * @param hex the hexadecimal color value
      * @return this builder
      */
     public ItemBuilder setPotionColor(@NonNull String hex) {
-        this.potionColor = ColorUtils.fromHex(hex);
-        if (this.itemMeta instanceof PotionMeta potionMeta) {
-            potionMeta.setColor(this.potionColor);
+        if (itemMeta instanceof PotionMeta potionMeta) {
+            potionMeta.setColor(ColorUtils.fromHex(hex));
         }
         return this;
     }
@@ -1041,11 +1335,14 @@ public class ItemBuilder {
      *
      * <p>Ignored if the item is not a potion.</p>
      *
+     * <p>Changes the base potion type without explicitly clearing custom effects. See {@link
+     * #addPotionEffect(PotionEffect)}.</p>
+     *
      * @param type the potion type
      * @return this builder
      */
     public ItemBuilder setBasePotionType(@NonNull PotionType type) {
-        if (this.itemMeta instanceof PotionMeta potionMeta) {
+        if (itemMeta instanceof PotionMeta potionMeta) {
             potionMeta.setBasePotionType(type);
         }
         return this;
@@ -1054,16 +1351,19 @@ public class ItemBuilder {
     /**
      * Sets the entity type spawned by a spawn egg.
      *
-     * <p>Ignored if the item is not a spawn egg.</p>
+     * <p>Ignored if the item is not a spawn egg. Snapshot creation failures are logged.</p>
+     *
+     * <p>If snapshot creation or assignment throws an {@link IllegalArgumentException}, the failure
+     * is logged rather than propagated.</p>
      *
      * @param type the entity type
      * @return this builder
      */
     public ItemBuilder setSpawnedType(@NonNull EntityType type) {
-        if (this.itemMeta instanceof SpawnEggMeta eggMeta) {
+        if (itemMeta instanceof SpawnEggMeta eggMeta) {
             try {
-                String nbtString = "{id:\"" + type.getKeyOrThrow() + "\"}";
-                EntitySnapshot snapshot = Bukkit.getEntityFactory().createEntitySnapshot(nbtString);
+                var nbtString = "{id:\"" + type.getKeyOrThrow() + "\"}";
+                var snapshot = Bukkit.getEntityFactory().createEntitySnapshot(nbtString);
                 eggMeta.setSpawnedEntity(snapshot);
             } catch (IllegalArgumentException _) {
                 Log.warn("ItemBuilder", "Failed to create EntitySnapshot for type: " + type.name());
@@ -1081,9 +1381,8 @@ public class ItemBuilder {
      * @return this builder
      */
     public ItemBuilder setLeatherColor(@NonNull String hex) {
-        this.leatherColor = ColorUtils.fromHex(hex);
-        if (isLeatherDyeable(item.getType()) && itemMeta instanceof LeatherArmorMeta leatherArmorMeta) {
-            leatherArmorMeta.setColor(this.leatherColor);
+        if (isLeatherDyeable(item.getType()) && itemMeta instanceof LeatherArmorMeta leatherMeta) {
+            leatherMeta.setColor(ColorUtils.fromHex(hex));
         }
         return this;
     }
@@ -1098,23 +1397,24 @@ public class ItemBuilder {
      * @return this builder
      */
     public ItemBuilder setArmorTrim(@NonNull TrimMaterial material, @NonNull TrimPattern pattern) {
-        this.armorTrim = new ArmorTrim(material, pattern);
         if (itemMeta instanceof ArmorMeta armorMeta) {
-            armorMeta.setTrim(this.armorTrim);
+            armorMeta.setTrim(new ArmorTrim(material, pattern));
         }
         return this;
     }
 
     /**
-     * Sets the banner patterns applied to the item.
+     * Replaces the banner patterns applied to the item.
      *
      * <p>Ignored if the item is not a banner.</p>
+     *
+     * <p>Despite its name, this method replaces the full pattern list, preserving the supplied
+     * order.</p>
      *
      * @param patterns the banner patterns
      * @return this builder
      */
-    public ItemBuilder addBannerPatterns(List<Pattern> patterns) {
-        this.bannerPatterns = patterns;
+    public ItemBuilder addBannerPatterns(@NonNull List<Pattern> patterns) {
         if (itemMeta instanceof BannerMeta bannerMeta) {
             bannerMeta.setPatterns(patterns);
         }
@@ -1126,13 +1426,16 @@ public class ItemBuilder {
      *
      * <p>The item type is changed to {@link Material#PLAYER_HEAD}.</p>
      *
+     * <p>Converts non-head items to player heads and adapts their metadata. The owner profile
+     * replaces any previously configured owner or custom texture.</p>
+     *
      * @param playerId the owner's UUID
      * @return this builder
      */
     public ItemBuilder setSkullOwner(@NonNull UUID playerId) {
-        ensureSkullMeta();
-        this.skullOwnerProfile = Bukkit.createPlayerProfile(playerId);
-        this.base64Texture = null;
+        if (ensureSkullMeta() instanceof SkullMeta skullMeta) {
+            skullMeta.setOwnerProfile(Bukkit.createPlayerProfile(playerId));
+        }
         return this;
     }
 
@@ -1141,14 +1444,21 @@ public class ItemBuilder {
      *
      * <p>The item type is changed to {@link Material#PLAYER_HEAD}.</p>
      *
+     * <p>Converts non-head items to player heads and adapts their metadata. The owner profile
+     * replaces any previously configured owner or custom texture. Uses the online player profile
+     * when an exact name match exists; otherwise creates a profile from the supplied name.</p>
+     *
      * @param playerName the owner's player name
      * @return this builder
      */
     public ItemBuilder setSkullOwner(@NonNull String playerName) {
-        ensureSkullMeta();
-        Player onlinePlayer = Bukkit.getPlayerExact(playerName);
-        this.skullOwnerProfile = onlinePlayer != null ? onlinePlayer.getPlayerProfile() : Bukkit.createPlayerProfile(playerName);
-        this.base64Texture = null;
+        if (ensureSkullMeta() instanceof SkullMeta skullMeta) {
+            var onlinePlayer = Bukkit.getPlayerExact(playerName);
+            var profile = onlinePlayer != null
+                    ? onlinePlayer.getPlayerProfile()
+                    : Bukkit.createPlayerProfile(playerName);
+            skullMeta.setOwnerProfile(profile);
+        }
         return this;
     }
 
@@ -1157,59 +1467,79 @@ public class ItemBuilder {
      *
      * <p>The item type is changed to {@link Material#PLAYER_HEAD}.</p>
      *
+     * <p>Accepts an HTTP(S) URL, a 64-character hexadecimal texture hash, or Base64-encoded JSON
+     * containing {@code textures.SKIN.url}. Converts the item to a player head before applying the
+     * texture, so invalid input can leave the builder partially modified.</p>
+     *
      * @param base64Texture the Base64 encoded texture data, URL, or hash
      * @return this builder
      */
     public ItemBuilder setCustomSkullTexture(@NonNull String base64Texture) {
-        ensureSkullMeta();
-        this.base64Texture = base64Texture;
-        this.skullOwnerProfile = null;
+        if (ensureSkullMeta() instanceof SkullMeta skullMeta) {
+            applyCustomTexture(skullMeta, base64Texture);
+        }
         return this;
     }
 
     /**
-     * Converts the item into an enchanted book.
+     * Converts the item into an enchanted book, transferring existing enchantments to stored enchantments.
+     *
+     * <p>If already an enchanted book, this is a no-op. Otherwise the material changes, metadata is
+     * adapted to the new type, and regular enchantments are moved to stored enchantments.</p>
      *
      * @return this builder
      */
     public ItemBuilder enchantedBook() {
         if (item.getType() != Material.ENCHANTED_BOOK) {
+            var existingEnchantments = Map.copyOf(itemMeta.getEnchants());
+            existingEnchantments.keySet().forEach(itemMeta::removeEnchant);
+
             item.setType(Material.ENCHANTED_BOOK);
-            ItemMeta newMeta = Bukkit.getItemFactory().asMetaFor(itemMeta, Material.ENCHANTED_BOOK);
-            if (newMeta != null) {
-                this.itemMeta = newMeta;
+            var newMeta = Bukkit.getItemFactory().asMetaFor(itemMeta, Material.ENCHANTED_BOOK);
+            if (newMeta instanceof EnchantmentStorageMeta storageMeta) {
+                existingEnchantments.forEach((enchantment, level) -> storageMeta.addStoredEnchant(enchantment, level, true));
+                this.itemMeta = storageMeta;
             }
         }
         return this;
     }
 
     /**
-     * Applies pending changes and returns the builder's mutable stack.
+     * Commits the current metadata and returns the builder's mutable stack.
      *
-     * <p>Clone the result if it needs to remain independent of later changes to this builder.</p>
+     * <p>Returns the same mutable stack on every call, not a defensive copy. Later builder
+     * operations can affect it, and later commits can overwrite metadata changed externally. Use
+     * {@link #getItem()} for an independent snapshot.</p>
+     *
+     * @return the internal item stack
      */
     public ItemStack toItemStack() {
-        applyEnchantments();
-        applyBannerPatterns();
-        applyArmorTrim();
-        applyLeatherColor();
-        applyPotionProperties();
-        applySkullProperties();
-
-        if (unstackable) {
-            itemMeta.setMaxStackSize(1);
-        }
-
         item.setItemMeta(itemMeta);
         return item;
     }
 
-    /** Copies the current stack. Use {@link #toItemStack()} first to apply pending changes. */
+    /**
+     * Returns an independent snapshot of the stack, including current metadata.
+     *
+     * <p>Includes pending metadata changes without committing them to the internal stack. Subsequent
+     * builder changes do not modify the returned snapshot.</p>
+     *
+     * @return a copy of the current stack
+     */
     public ItemStack getItem() {
-        return item.clone();
+        var snapshot = item.clone();
+        snapshot.setItemMeta(itemMeta.clone());
+        return snapshot;
     }
 
-    /** Returns a copy of the builder's current metadata. */
+    /**
+     * Returns a copy of the current item metadata.
+     *
+     * <p>The returned metadata is detached from the builder. To apply changes, use {@link
+     * #setItemMeta(ItemMeta)} or {@link #setItemMeta(Consumer)}.</p>
+     *
+     * @return a copy of the metadata
+     */
     public ItemMeta getItemMeta() {
         return itemMeta.clone();
     }
@@ -1217,21 +1547,27 @@ public class ItemBuilder {
     /**
      * Applies modifications directly to the item metadata.
      *
+     * <p>Runs synchronously against the live metadata. Changes made before an exception are
+     * retained.</p>
+     *
      * @param consumer the metadata modifier
      * @return this builder
      */
-    public ItemBuilder setItemMeta(Consumer<ItemMeta> consumer) {
+    public ItemBuilder setItemMeta(@NonNull Consumer<ItemMeta> consumer) {
         consumer.accept(this.itemMeta);
         return this;
     }
 
     /**
-     * Replaces the item's metadata.
+     * Replaces the builder's metadata without copying it.
      *
-     * @param itemMeta the new item metadata
+     * <p>Retains the supplied instance without cloning or checking material compatibility. Later
+     * mutations of that instance can affect this builder.</p>
+     *
+     * @param itemMeta the metadata instance to retain
      * @return this builder
      */
-    public ItemBuilder setItemMeta(ItemMeta itemMeta) {
+    public ItemBuilder setItemMeta(@NonNull ItemMeta itemMeta) {
         this.itemMeta = itemMeta;
         return this;
     }
@@ -1239,68 +1575,66 @@ public class ItemBuilder {
     /**
      * Gets the item's display name.
      *
+     * <p>Reads the pending metadata rather than the committed stack. Does not fall back to the
+     * material name.</p>
+     *
      * @return the display name
      */
     public String getDisplayName() {
         return itemMeta.getDisplayName();
     }
 
-    private void applyEnchantments() {
-        if (enchantments.isEmpty()) return;
-        if (itemMeta instanceof EnchantmentStorageMeta storageMeta) {
-            enchantments.forEach((enchantment, level) -> storageMeta.addStoredEnchant(enchantment, level, true));
-            return;
-        }
-        enchantments.forEach((enchantment, level) -> itemMeta.addEnchant(enchantment, level, true));
-    }
-
-    private void applyBannerPatterns() {
-        if (bannerPatterns != null && itemMeta instanceof BannerMeta bannerMeta) {
-            bannerMeta.setPatterns(bannerPatterns);
-            this.itemMeta = bannerMeta;
-        }
-    }
-
-    private void applyArmorTrim() {
-        if (armorTrim != null && itemMeta instanceof ArmorMeta armorMeta) {
-            armorMeta.setTrim(armorTrim);
-        }
-    }
-
-    private void applyLeatherColor() {
-        if (leatherColor != null && isLeatherDyeable(item.getType()) && itemMeta instanceof LeatherArmorMeta lam) {
-            lam.setColor(leatherColor);
-        }
-    }
-
-    private void applyPotionProperties() {
-        if (itemMeta instanceof PotionMeta potionMeta) {
-            if (potionColor != null) {
-                potionMeta.setColor(potionColor);
-            }
-            for (PotionEffect effect : customEffects) {
-                potionMeta.addCustomEffect(effect, true);
-            }
-        }
-    }
-
-    private void applySkullProperties() {
-        if (item.getType() == Material.PLAYER_HEAD && itemMeta instanceof SkullMeta skullMeta) {
-            if (skullOwnerProfile != null) {
-                skullMeta.setOwnerProfile(skullOwnerProfile);
-            } else if (base64Texture != null) {
-                applyCustomTexture(skullMeta, base64Texture);
-            }
-        }
-    }
-
-    private void ensureSkullMeta() {
+    private ItemMeta ensureSkullMeta() {
         if (item.getType() != Material.PLAYER_HEAD) {
             item.setType(Material.PLAYER_HEAD);
-            ItemMeta newMeta = Bukkit.getItemFactory().asMetaFor(itemMeta, Material.PLAYER_HEAD);
+            var newMeta = Bukkit.getItemFactory().asMetaFor(itemMeta, Material.PLAYER_HEAD);
             if (newMeta != null) {
                 this.itemMeta = newMeta;
             }
         }
+        return this.itemMeta;
+    }
+
+    private static int validateAmount(int amount) {
+        if (amount < MIN_STACK_AMOUNT || amount > MAX_STACK_AMOUNT) {
+            throw new IllegalArgumentException("Amount must be between " + MIN_STACK_AMOUNT + " and " + MAX_STACK_AMOUNT + ", but was " + amount);
+        }
+        return amount;
+    }
+
+    private static void applyCustomTexture(SkullMeta meta, String textureInput) {
+        String url;
+        if (textureInput.startsWith("http://") || textureInput.startsWith("https://")) {
+            url = textureInput;
+        } else if (textureInput.matches("^[a-fA-F0-9]{64}$")) {
+            url = "http://textures.minecraft.net/texture/" + textureInput;
+        } else {
+            var json = new String(Base64.getDecoder().decode(textureInput), StandardCharsets.UTF_8);
+            var object = JsonParser.parseString(json)
+                    .getAsJsonObject().getAsJsonObject("textures")
+                    .getAsJsonObject("SKIN");
+            url = object.get("url").getAsString();
+        }
+
+        var id = UUID.randomUUID();
+        var profile = Bukkit.createPlayerProfile(id, id.toString().substring(0, MAX_PLAYER_NAME_LENGTH));
+        var textures = profile.getTextures();
+
+        try {
+            textures.setSkin(new URI(url).toURL());
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("Invalid texture URL: " + url, exception);
+        }
+
+        profile.setTextures(textures);
+        meta.setOwnerProfile(profile);
+    }
+
+    private static boolean isLeatherDyeable(Material material) {
+        return switch (material) {
+            case LEATHER_HELMET, LEATHER_CHESTPLATE, LEATHER_LEGGINGS,
+                 LEATHER_BOOTS, LEATHER_HORSE_ARMOR -> true;
+            default -> false;
+        };
     }
 }

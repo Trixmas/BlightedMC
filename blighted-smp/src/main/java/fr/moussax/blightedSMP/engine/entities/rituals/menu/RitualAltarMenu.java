@@ -8,11 +8,10 @@ import fr.moussax.bedrock.ui.menu.interaction.MenuElementPreset;
 import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.content.sound.BlightedSounds;
-import fr.moussax.blightedSMP.engine.entities.rituals.AncientCreature;
 import fr.moussax.blightedSMP.engine.entities.rituals.AncientRitual;
 import fr.moussax.blightedSMP.engine.entities.rituals.RitualAnimations;
-import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
+import fr.moussax.blightedSMP.engine.recipes.RecipeIngredient;
 import fr.moussax.blightedSMP.utils.Utilities;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -187,13 +186,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
         fillSlots(INVOKED_MOB_INDICATOR_SLOTS, invokedPane);
         fillSlots(ITEM_INDICATOR, fillerPane);
 
-        ItemStack shriekerIcon = new ItemBuilder(Material.SCULK_SHRIEKER, "§5The Altar")
-                .addLore(
-                        "§7The Ritual Altar allows you to offer",
-                        "§7rare sacrifices, §3Blight§7, and experience",
-                        "§7to invoke ancient forgotten entities."
-                )
-                .toItemStack();
+        ItemStack shriekerIcon = new ItemBuilder(Material.SCULK_SHRIEKER).hideTooltip().toItemStack();
         setItem(14, shriekerIcon);
     }
 
@@ -227,7 +220,7 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
                 builder.addLore(" §8‣ §3" + Formatter.formatDecimalWithCommas(ritual.getBlightCost()) + "❖ Blight");
             }
             if (ritual.getLevelCost() > 0) {
-                builder.addLore(" §8‣ §3" + Formatter.formatDecimalWithCommas(ritual.getLevelCost()) + "◎ EXP Levels");
+                builder.addLore(" §8‣ §3" + Formatter.formatDecimalWithCommas(ritual.getLevelCost()) + "◎ XP Level");
             }
 
             if (ritual.getSummonedCreature() != null) {
@@ -240,9 +233,9 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
             builder.addLore(
                     "",
                     " §c§lBEWARE!",
-                    " §cSuch rituals demand sacrifice,",
-                    " §cand the Ancients do not return",
-                    " §cunchanged.",
+                    " §cWhat returns is no longer",
+                    " §cwhat once was, warped and",
+                    " §ccorrupted by the Blight.",
                     "",
                     canInvoke ? "§eClick to confirm!" : "§cMissing offerings!"
             ).setEnchantmentGlint(canInvoke);
@@ -260,10 +253,10 @@ public final class RitualAltarMenu extends Menu implements TickableMenu {
     private void setupNavigationButtons() {
         ItemStack recipeBook = new ItemBuilder(Material.FLOW_BANNER_PATTERN, "§5Ancient Rituals")
                 .addLore(
-                        "§7Browse ancient rituals written eons",
-                        "§7ago by the §5Voidling Mages§7, devised",
-                        "§7to invoke forgotten creatures",
-                        "§7back into existence.",
+                        "§7Records left by the §5Forgotten§7,",
+                        "§7shaping §5Blight §7matter to draw",
+                        "§7dormant beasts back from",
+                        "§7the deep.",
                         "",
                         "§eClick to browse!"
                 ).toItemStack();

@@ -1,9 +1,11 @@
 package fr.moussax.blightedSMP.content.equipment.abilities;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
+import fr.moussax.bedrock.utils.debug.Log;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
+import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import fr.moussax.blightedSMP.engine.player.PlayerItemRecovery;
 import org.bukkit.*;
 import org.bukkit.entity.Display;
@@ -26,12 +28,12 @@ import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.*;
-import java.util.logging.Level;
 
 import static fr.moussax.blightedSMP.engine.player.PlayerItemRecovery.BONEMERANG_THROW_ID;
 
@@ -50,7 +52,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
 
     private static final double OUTBOUND_DAMAGE = 10.0;
     private static final double RETURN_DAMAGE = 6.0;
-    private static final long THROW_COOLDOWN_MILLISECONDS = 600L;
+    private static final long THROW_INTERVAL_MILLIS = 600L;
 
     private static final double LAUNCH_EYE_DROP = 0.25;
     private static final double CATCH_HEIGHT_OFFSET = 1.15;
@@ -66,12 +68,12 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
     private final Map<UUID, BonemerangFlight> activeThrows = new HashMap<>();
 
     @Override
-    public String getName() {
+    public @NonNull String getName() {
         return "Swing";
     }
 
     @Override
-    public AbilityTrigger getTrigger() {
+    public @NonNull AbilityTrigger getTrigger() {
         return AbilityTrigger.RIGHT_CLICK;
     }
 
@@ -79,18 +81,18 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
     public String[] getDescription() {
         return new String[]{
                 "Throw the bone forward, slicing",
-                "through foes for §c10 §7damage and ",
+                "through foes for §c10 §7damage and",
                 "§c6 §7damage on its return."
         };
     }
 
     @Override
-    public boolean triggerAbility(PlayerInteractEvent event) {
+    public boolean triggerAbility(@NonNull BlightedPlayer blightedPlayer, @NonNull PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return false;
 
-        var player = event.getPlayer();
+        var player = blightedPlayer.getPlayer();
         var now = System.currentTimeMillis();
-        if (now - lastThrowTime.getOrDefault(player.getUniqueId(), 0L) < THROW_COOLDOWN_MILLISECONDS) return false;
+        if (now - lastThrowTime.getOrDefault(player.getUniqueId(), 0L) < THROW_INTERVAL_MILLIS) return false;
 
         var hand = player.getInventory().getItemInMainHand();
         if (hand.getType() != Material.BONE) return false;
@@ -125,7 +127,9 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
     }
 
     private ItemStack createPlaceholder(UUID throwId) {
-        return new ItemBuilder(Material.IRON_NUGGET, "§7Bonemerang (Thrown)")
+        assert BONEMERANG_THROW_ID != null;
+        return ItemBuilder.of(Material.IRON_NUGGET)
+                .setDisplayName("§7Bonemerang (Thrown)")
                 .setPersistentData(BONEMERANG_THROW_ID, PersistentDataType.STRING, throwId.toString())
                 .toItemStack();
     }
@@ -278,7 +282,6 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
             return hasTimedOut || location.distanceSquared(catchPoint) <= CATCH_DISTANCE_SQUARED;
         }
 
-        // Blending toward the wanted velocity makes the turnaround an arc instead of an instant reversal.
         private void steerTowards(Location location, Location catchPoint) {
             var toCatchPoint = catchPoint.toVector().subtract(location.toVector());
             var distance = toCatchPoint.length();
@@ -331,8 +334,7 @@ public final class BonemerangAbility implements ItemAbility<PlayerInteractEvent>
                     owner.sendMessage("§eMake room in your inventory and rejoin to recover your Bonemerang.");
                 }
             } catch (IOException failure) {
-                BlightedSMP.getInstance().getLogger().log(Level.WARNING,
-                        "Could not return Bonemerang throw " + throwId + " for " + ownerId, failure);
+                Log.warn("Bonemerang", "Could not return Bonemerang throw " + throwId + " for " + ownerId + ": " + failure.getMessage());
             }
         }
     }

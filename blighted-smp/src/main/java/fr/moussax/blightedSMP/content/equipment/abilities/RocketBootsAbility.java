@@ -38,9 +38,9 @@ public sealed class RocketBootsAbility extends AbstractFullSetBonus implements
     @Override
     public String[] getDescription() {
         return new String[]{
-                "Double-jump mid-air to ignite a",
-                "thrust that launches you forward. ",
-                "§8Consumes durability on use."
+                "Double-jump mid-air to ignite ",
+                "a thrust that launches you",
+                "forward."
         };
     }
 
