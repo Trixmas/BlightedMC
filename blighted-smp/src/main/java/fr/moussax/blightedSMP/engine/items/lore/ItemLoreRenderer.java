@@ -8,8 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Renders canonical item lore, combining abilities, full-set bonuses,
- * custom lore, and the rarity and type footer.
+ * Renders canonical item lore, combining custom lore, abilities,
+ * full-set bonuses, and the rarity and type footer.
  *
  * @see BlightedItem#toItemStack()
  */
@@ -21,7 +21,7 @@ public final class ItemLoreRenderer {
     /**
      * Renders the item's lore without modifying its definition or underlying stack.
      *
-     * <p>Sections appear in order: visible abilities, full-set bonus, custom lore,
+     * <p>Sections appear in order: custom lore, visible abilities, full-set bonus,
      * and rarity footer. The footer is always included.</p>
      *
      * @param item the item definition to render
@@ -30,6 +30,11 @@ public final class ItemLoreRenderer {
     public static List<String> render(@NonNull BlightedItem item) {
         var lore = new ArrayList<String>();
 
+        var customLore = item.getCustomLoreLines();
+        if (!customLore.isEmpty()) {
+            lore.addAll(customLore);
+        }
+
         for (var ability : item.getAbilities()) {
             appendAbility(lore, ability);
         }
@@ -37,11 +42,6 @@ public final class ItemLoreRenderer {
         var setBonus = item.getFullSetBonus();
         if (setBonus != null) {
             lore.addAll(setBonus.getBonusLore());
-        }
-
-        var customLore = item.getCustomLoreLines();
-        if (!customLore.isEmpty()) {
-            lore.addAll(customLore);
         }
 
         appendRarityFooter(lore, item);
@@ -60,7 +60,9 @@ public final class ItemLoreRenderer {
     private static void appendAbility(List<String> lore, ItemAbility<?> ability) {
         if (!ability.hasLore()) return;
 
-        lore.add("");
+        if (lore.isEmpty() || !lore.getLast().isEmpty()) {
+            lore.add("");
+        }
         lore.add("§3 Ability: " + ability.getName() + "  " + ability.getTrigger().getDisplayName());
 
         for (var line : ability.getDescription()) {
@@ -74,7 +76,10 @@ public final class ItemLoreRenderer {
 
         var cooldownSeconds = ability.getCooldownSeconds();
         if (cooldownSeconds > 0) {
-            lore.add("§8 Cooldown: §a" + cooldownSeconds + "s");
+            var formattedCooldown = cooldownSeconds == (long) cooldownSeconds
+                    ? String.valueOf((long) cooldownSeconds)
+                    : String.valueOf(cooldownSeconds);
+            lore.add("§8 Cooldown: §a" + formattedCooldown + "s");
         }
     }
 

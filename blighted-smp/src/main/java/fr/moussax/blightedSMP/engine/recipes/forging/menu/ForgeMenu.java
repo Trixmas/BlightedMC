@@ -150,15 +150,15 @@ public final class ForgeMenu extends Menu implements TickableMenu {
     private void setupStatusPanes() {
         Material indicator = determineIndicatorMaterial();
 
-        ItemStack sacrificedItemPane = new ItemBuilder(indicator, "§fIngredients Required")
-                .addLore("§7The ingredients required to forge", "§7the item are displayed on this side.")
+        ItemStack requiredItemPane = new ItemBuilder(indicator, "§fIngredients Required")
+                .addLore("§7The ingredients required to", "§7forge the item are displayed", "§7on this side.")
                 .toItemStack();
 
         ItemStack forgedItemPane = new ItemBuilder(indicator, "§fItem to Forge")
-                .addLore("§7The item you will forge", "§7with the required ingredients.")
+                .addLore("§7The item you will forge with", "§7the required ingredients.")
                 .toItemStack();
 
-        fillSlots(REQUIRED_ITEM_INDICATOR_SLOTS, sacrificedItemPane);
+        fillSlots(REQUIRED_ITEM_INDICATOR_SLOTS, requiredItemPane);
         fillSlots(FORGED_ITEM_INDICATOR_SLOTS, forgedItemPane);
         setItem(ITEM_INDICATOR, new ItemBuilder(indicator).hideTooltip().toItemStack());
         setItem(14, new ItemBuilder(Material.BLAST_FURNACE).hideTooltip().toItemStack());
@@ -181,7 +181,7 @@ public final class ForgeMenu extends Menu implements TickableMenu {
 
         if (recipe == null) {
             builder.setDisplayName("§fForge Item")
-                    .addLore("§7Select a recipe from", "§7Forge Recipes to start forging.");
+                    .addLore("§7Select a recipe from your", "§aRecipe Book §7to start forging.");
         } else if (isForging) {
             builder.setDisplayName("§6Forging...");
         } else {
@@ -250,35 +250,44 @@ public final class ForgeMenu extends Menu implements TickableMenu {
         String formattedCurrent = Formatter.formatDecimalWithCommas(currentFuel);
         String formattedMax = Formatter.formatDecimalWithCommas(MAXIMUM_FORGE_FUEL);
 
-        int barLength = 20;
+        int barLength = 21;
         double valuePerSegment = MAXIMUM_FORGE_FUEL / (double) barLength;
+
+        var progressBarLine = "  §8[" + Formatter.createProgressBar(currentFuel, barLength, valuePerSegment, "■", ChatColor.YELLOW) + "§8]";
+        var fuelReading = "§e" + formattedCurrent + "§6/§e" + formattedMax + "mB";
 
         return new ItemBuilder(Material.CAMPFIRE, "§fFuel Meter")
                 .addLore(
-                        "§r " + Formatter.createProgressBar(currentFuel, barLength, valuePerSegment, ChatColor.YELLOW) + " §e" + formattedCurrent + "§6/§e" + formattedMax + "mB ",
                         "",
-                        " §7Fill your forge with §c🔥 thermal fuel §7such",
-                        " §7as §fLava Bucket§7, to power the forge and",
-                        " §7forge advanced items.",
+                        progressBarLine,
+                        Formatter.centerBelow(progressBarLine, fuelReading),
+                        "",
+                        " §7Fill your forge with §c🔥 thermal§r ",
+                        " §cfuel §7such as §fLava Bucket§7, to",
+                        " §7power the forge and forge",
+                        " §7advanced items.",
                         ""
                 )
-                .glow().toItemStack();
+                .glow()
+                .toItemStack();
     }
 
     private ItemStack createFuelGuide() {
         return new ItemBuilder(Material.BLAZE_POWDER, "§fThermal Fuel")
                 .addLore(
                         "§8Measured in millibuckets (mB)", "",
-                        " §7There are various types of §6Thermal Fuel ",
-                        " §7that you can use to power your forge.",
-                        " §7Each provides a different amount of",
-                        " §6🪣 mB §7based on its §c🔥 heat strength§7.",
+                        " §7There are various types of",
+                        " §6thermal fuel §7that you can",
+                        " §7use to power your forge.",
+                        " §7Each provides a different",
+                        " §7amount of §6🪣 mB §7based on",
+                        " §7its §c🔥 heat strength§7.",
                         " ",
                         "   §8‣ §fCoal §8- §610mB",
                         "   §8‣ §fMagma Block §8- §640mB",
                         "   §8‣ §fBlaze Rod §8- §6200mB",
                         "   §8‣ §fLava Bucket §8- §61,000mB",
-                        "   §8‣ §fSmoldering Ember §8- §63,000mB",
+                        "   §8‣ §fSmoldering Ember §8- §63,000mB§r ",
                         "   §8‣ §bBlazing Bucket §8- §610,000mB ",
                         "   §8‣ §bMagma Bucket §8- §620,000mB",
                         "   §8‣ §6Plasma Bucket §8- §650,000mB",

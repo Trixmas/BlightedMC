@@ -32,9 +32,9 @@ public final class TwistedRocketBootsAbility extends RocketBootsAbility {
     @Override
     public String[] getDescription() {
         return new String[]{
-                "Double-jump repeatedly mid-air to chain ",
-                "corrupted bursts of §3Blight§7 thrust. ",
-                "§8Consumes durability on use."
+                "Double-jump repeatedly mid-air",
+                "to chain corrupted bursts of",
+                "§3Blight§7 thrust."
         };
     }
 

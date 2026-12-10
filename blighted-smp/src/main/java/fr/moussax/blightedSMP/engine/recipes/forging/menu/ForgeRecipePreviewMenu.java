@@ -96,11 +96,11 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
         Material indicator = canHyperforge ? Material.LIME_STAINED_GLASS_PANE : Material.RED_STAINED_GLASS_PANE;
 
         ItemStack requiredItemsPane = new ItemBuilder(indicator, "§fIngredients Required")
-                .addLore("§7The ingredients required to forge", "§7the item are displayed on this side.")
+                .addLore("§7The ingredients required to", "§7forge the item are displayed", "§7on this side.")
                 .toItemStack();
 
         ItemStack forgedItemPane = new ItemBuilder(indicator, "§fItem to Forge")
-                .addLore("§7The item you will forge", "§7with the required ingredients.")
+                .addLore("§7The item you will forge with", "§7the required ingredients.")
                 .toItemStack();
 
         fillSlots(REQUIRED_ITEM_INDICATOR_SLOTS, requiredItemsPane);
@@ -153,36 +153,32 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
     }
 
     private void setupFuelDisplay() {
-        ItemStack fuelInfo = new ItemBuilder(Material.CAMPFIRE, "§fThermal Fuel Required")
-                .addLore(
-                        "§7Requires §6🪣 " + Formatter.formatDecimalWithCommas(recipe.getFuelCost()) + "mB §7of thermal fuel",
-                        "§7to forge this item."
-                )
-                .toItemStack();
+        ItemStack fuelInfo = new ItemBuilder(Material.CAMPFIRE).hideTooltip().toItemStack();
         setItem(FUEL_INFO_SLOT, fuelInfo);
     }
 
     private void setupHyperforgeButton(Player player) {
-        BlightedPlayer blightedPlayer = BlightedPlayer.get(player);
+        var blightedPlayer = BlightedPlayer.get(player);
         int currentFuel = blightedPlayer != null ? blightedPlayer.getForgeFuel() : 0;
         int fuelCost = recipe.getFuelCost();
         boolean hasSufficientFuel = currentFuel >= fuelCost;
 
-        Map<String, IngredientInfo> requirements = aggregateForgeIngredients(recipe);
-        Map<String, Integer> inventoryCounts = RecipePreviewManager.countInventoryItems(player, requirements.keySet());
+        var requirements = aggregateForgeIngredients(recipe);
+        var inventoryCounts = RecipePreviewManager.countInventoryItems(player, requirements.keySet());
 
         boolean hasAllIngredients = true;
-        ItemBuilder builder = new ItemBuilder(Material.ANVIL, "§fHyperforge");
+        var builder = new ItemBuilder(Material.ANVIL, "§fHyperforge");
         builder.addLore(
-                "§7Forge this item instantly from your",
-                "§7inventory ingredients and thermal fuel.",
+                "§7Forge this item instantly from",
+                "§7your inventory ingredients",
+                "§7and thermal fuel.",
                 "",
                 " §7Ingredients required:"
         );
 
-        for (Map.Entry<String, IngredientInfo> entry : requirements.entrySet()) {
-            String ingredientId = entry.getKey();
-            IngredientInfo info = entry.getValue();
+        for (var entry : requirements.entrySet()) {
+            var ingredientId = entry.getKey();
+            var info = entry.getValue();
             int requiredAmount = info.amount;
             int owned = inventoryCounts.getOrDefault(ingredientId, 0);
             boolean hasEnough = owned >= requiredAmount;
@@ -191,32 +187,46 @@ public final class ForgeRecipePreviewMenu extends Menu implements TickableMenu {
                 hasAllIngredients = false;
             }
 
-            String status = hasEnough ? "§a✔" : "§c❌";
-            String countColor = hasEnough ? "§a" : "§c";
-            String name = Utilities.extractIngredientName(info.ingredient);
+            var status = hasEnough ? "§a✔" : "§c❌";
+            var countColor = hasEnough ? "§a" : "§c";
+            var name = Utilities.extractIngredientName(info.ingredient);
 
             builder.addLore(String.format(" %s §7%s §8x%d §7(%s%d§7/§a%d§7)",
                     status, name, requiredAmount, countColor, owned, requiredAmount));
         }
 
-        String fuelStatus = hasSufficientFuel ? "§a✔" : "§c❌";
-        String fuelCountColor = hasSufficientFuel ? "§a" : "§c";
-        builder.addLore(
-                "",
-                " " + fuelStatus + " §7Thermal Fuel §8" + Formatter.formatDecimalWithCommas(fuelCost) + "mB §7(" + fuelCountColor + Formatter.formatDecimalWithCommas(currentFuel) + "§7/§a" + Formatter.formatDecimalWithCommas(fuelCost) + "mB§7)"
-        );
+        var fuelStatus = hasSufficientFuel ? "§a✔" : "§c❌";
+        var formattedFuelCost = Formatter.formatDecimalWithCommas(fuelCost);
+        var fuelLine = hasSufficientFuel
+                ? " " + fuelStatus + " §7Thermal Fuel §8" + formattedFuelCost + "mB"
+                : " " + fuelStatus + " §7Thermal Fuel §8" + formattedFuelCost + "mB §7(§c" + Formatter.formatDecimalWithCommas(currentFuel) + "mB§7)";
 
         final boolean canHyperforge = hasAllIngredients && hasSufficientFuel;
-        builder.addItemFlag(ItemFlag.HIDE_ATTRIBUTES);
-        builder.addLore(
-                "",
-                canHyperforge ? "§eClick to Hyperforge!" : "§cMissing ingredients or insufficient fuel!"
-        ).setEnchantmentGlint(canHyperforge);
+        String statusPrompt;
+        if (canHyperforge) {
+            statusPrompt = "§eClick to Hyperforge!";
+        } else if (!hasAllIngredients && !hasSufficientFuel) {
+            statusPrompt = "§cMissing ingredients and fuel!";
+        } else if (!hasAllIngredients) {
+            statusPrompt = "§cMissing ingredients!";
+        } else {
+            statusPrompt = "§cInsufficient thermal fuel!";
+        }
 
+        builder.addItemFlag(ItemFlag.HIDE_ATTRIBUTES)
+                .addLore(
+                        "",
+                        fuelLine,
+                        "",
+                        statusPrompt
+                )
+                .setEnchantmentGlint(canHyperforge);
+
+        var warningMessage = statusPrompt.substring(2);
         setItem(HYPERFORGE_SLOT, builder.toItemStack(), (clickingPlayer, _) -> {
             if (!canHyperforge) {
                 playErrorSound(clickingPlayer);
-                Messenger.warn(clickingPlayer, "Missing ingredients or insufficient fuel!");
+                Messenger.warn(clickingPlayer, warningMessage);
                 return;
             }
             PluginContext.delay(() -> executeHyperforge(clickingPlayer), 1L);

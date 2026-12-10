@@ -17,21 +17,25 @@ public class RocketBoots implements RegistryModule<Consumer<BlightedItem>> {
 
     @Override
     public void register(Consumer<BlightedItem> registry) {
-        BlightedItem rocketBoots = new BlightedItem("ROCKET_BOOTS", ItemType.BOOTS, ItemRarity.COMMON, Material.LEATHER_BOOTS);
-        rocketBoots.setDisplayName("Rocket Boots");
-        rocketBoots.setLeatherColor("#C4332B").setArmorTrim(TrimMaterial.QUARTZ, TrimPattern.BOLT);
-        rocketBoots.addItemFlag(ItemFlag.HIDE_DYE, ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ARMOR_TRIM);
-        rocketBoots.setFullSetBonus(new RocketBootsAbility());
-        rocketBoots.setMaxDurability(180);
+        var rocketBoots = new BlightedItem("ROCKET_BOOTS", ItemType.BOOTS, ItemRarity.COMMON, Material.LEATHER_BOOTS)
+                .setDisplayName("Rocket Boots")
+                .editItem(item -> item
+                        .setLeatherColor("#C4332B")
+                        .setArmorTrim(TrimMaterial.QUARTZ, TrimPattern.BOLT)
+                        .setMaxDurability(180))
+                .addItemFlag(ItemFlag.HIDE_DYE, ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ARMOR_TRIM)
+                .setFullSetBonus(new RocketBootsAbility());
         registry.accept(rocketBoots);
 
-        BlightedItem twistedRocketBoots = new BlightedItem("TWISTED_ROCKET_BOOTS", ItemType.BOOTS, ItemRarity.RARE, Material.LEATHER_BOOTS);
-        twistedRocketBoots.setDisplayName("Twisted Rocket Boots");
-        twistedRocketBoots.setLeatherColor("#11323D").setArmorTrim(TrimMaterial.DIAMOND, TrimPattern.BOLT);
-        twistedRocketBoots.addItemFlag(ItemFlag.HIDE_DYE, ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ARMOR_TRIM);
-        twistedRocketBoots.glow();
-        twistedRocketBoots.setFullSetBonus(new TwistedRocketBootsAbility());
-        twistedRocketBoots.setMaxDurability(380);
+        var twistedRocketBoots = new BlightedItem("TWISTED_ROCKET_BOOTS", ItemType.BOOTS, ItemRarity.RARE, Material.LEATHER_BOOTS)
+                .setDisplayName("Twisted Rocket Boots")
+                .editItem(item -> item
+                        .setLeatherColor("#11323D")
+                        .setArmorTrim(TrimMaterial.DIAMOND, TrimPattern.BOLT)
+                        .setMaxDurability(380))
+                .addItemFlag(ItemFlag.HIDE_DYE, ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ARMOR_TRIM)
+                .glow()
+                .setFullSetBonus(new TwistedRocketBootsAbility());
         registry.accept(twistedRocketBoots);
     }
 }

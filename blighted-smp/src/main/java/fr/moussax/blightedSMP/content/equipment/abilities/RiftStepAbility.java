@@ -5,12 +5,11 @@ import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.*;
-import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
 
@@ -18,20 +17,20 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
     private static final int MANA_COST = 5;
 
     @Override
-    public String getName() {
+    public @NonNull String getName() {
         return "Riftstep";
     }
 
     @Override
-    public AbilityTrigger getTrigger() {
+    public @NonNull AbilityTrigger getTrigger() {
         return AbilityTrigger.RIGHT_CLICK;
     }
 
     @Override
     public String[] getDescription() {
         return new String[]{
-                "Blink through the void toward your ",
-                "gaze, up to §e" + MAX_DISTANCE + " §7blocks away."
+                "Blink through the void toward",
+                "your gaze, up to §e" + MAX_DISTANCE + " §7blocks away."
         };
     }
 
@@ -41,21 +40,20 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
     }
 
     @Override
-    public boolean triggerAbility(PlayerInteractEvent event) {
-        BlightedPlayer blightedPlayer = BlightedPlayer.get(event.getPlayer());
-        Player player = blightedPlayer.getPlayer();
-        Location targetLocation = getTargetedEyeLocation(player);
+    public boolean triggerAbility(@NonNull BlightedPlayer blightedPlayer, @NonNull PlayerInteractEvent event) {
+        var player = blightedPlayer.getPlayer();
+        var targetLocation = findDestination(player);
 
         if (targetLocation == null) {
             Messenger.warn(player, "Obstructed destination!");
             return false;
         }
 
-        Location departureLocation = player.getLocation();
+        var departureLocation = player.getLocation();
         targetLocation.setYaw(departureLocation.getYaw());
         targetLocation.setPitch(departureLocation.getPitch());
 
-        World world = player.getWorld();
+        var world = player.getWorld();
         spawnSculkRiftEffects(world, departureLocation, false);
 
         if (!player.teleport(targetLocation)) {
@@ -63,18 +61,17 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
         }
 
         if (player.getGameMode() == GameMode.SURVIVAL) {
-            var usedItem = player.getInventory().getItemInMainHand();
-            usedItem.setAmount(usedItem.getAmount() - 1);
-            player.getInventory().setItemInMainHand(usedItem);
+            var heldItem = player.getInventory().getItemInMainHand();
+            heldItem.setAmount(heldItem.getAmount() - 1);
+            player.getInventory().setItemInMainHand(heldItem);
         }
 
         spawnSculkRiftEffects(world, targetLocation, true);
-
         return true;
     }
 
     private void spawnSculkRiftEffects(World world, Location feetLocation, boolean isArrival) {
-        Location centerLocation = feetLocation.clone().add(0.0, 1.0, 0.0);
+        var centerLocation = feetLocation.clone().add(0.0, 1.0, 0.0);
 
         if (isArrival) {
             world.playSound(centerLocation, Sound.ENTITY_ENDERMAN_TELEPORT, 1.2f, 0.5f);
@@ -84,14 +81,12 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
             world.spawnParticle(Particle.WITCH, centerLocation, 8, 0.12, 0.65, 0.12, 0.02);
             world.spawnParticle(Particle.PORTAL, centerLocation, 10, 0.15, 0.7, 0.15, 0.08);
 
-            int ringPointCount = 12;
-            double ringRadius = 0.75;
-            Location ringCenter = feetLocation.clone().add(0.0, 0.85, 0.0);
-            for (int index = 0; index < ringPointCount; index++) {
-                double angle = (2.0 * Math.PI * index) / ringPointCount;
-                double offsetX = Math.cos(angle) * ringRadius;
-                double offsetZ = Math.sin(angle) * ringRadius;
-                Location ringPoint = ringCenter.clone().add(offsetX, 0.0, offsetZ);
+            var ringPointCount = 12;
+            var ringRadius = 0.75;
+            var ringCenter = feetLocation.clone().add(0.0, 0.85, 0.0);
+            for (var index = 0; index < ringPointCount; index++) {
+                var angle = (2.0 * Math.PI * index) / ringPointCount;
+                var ringPoint = ringCenter.clone().add(Math.cos(angle) * ringRadius, 0.0, Math.sin(angle) * ringRadius);
 
                 world.spawnParticle(Particle.WITCH, ringPoint, 1, 0.02, 0.05, 0.02, 0.01);
                 if (index % 2 == 0) {
@@ -108,11 +103,11 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
         world.spawnParticle(Particle.SCULK_SOUL, feetLocation.clone().add(0.0, 0.3, 0.0), 3, 0.2, 0.2, 0.2, 0.03);
     }
 
-    private Location getTargetedEyeLocation(Player player) {
-        Location eyeLocation = player.getEyeLocation();
-        Vector lookDirection = eyeLocation.getDirection();
+    private @Nullable Location findDestination(Player player) {
+        var eyeLocation = player.getEyeLocation();
+        var lookDirection = eyeLocation.getDirection();
 
-        RayTraceResult traceResult = player.getWorld().rayTraceBlocks(
+        var traceResult = player.getWorld().rayTraceBlocks(
                 eyeLocation,
                 lookDirection,
                 MAX_DISTANCE,
@@ -121,43 +116,27 @@ public final class RiftStepAbility implements ItemAbility<PlayerInteractEvent> {
         );
 
         if (traceResult != null && traceResult.getHitBlock() != null) {
-            Block hitBlock = traceResult.getHitBlock();
-            BlockFace hitFace = traceResult.getHitBlockFace();
+            var hitBlock = traceResult.getHitBlock();
+            var hitFace = traceResult.getHitBlockFace();
 
             if (hitFace != null) {
-                Block adjacentBlock = hitBlock.getRelative(hitFace);
-                Location adjacentLocation = adjacentBlock.getLocation().add(0.5, 0.0, 0.5);
-                if (isSafeLocation(adjacentLocation, false)) {
+                var adjacentLocation = hitBlock.getRelative(hitFace).getLocation().add(0.5, 0.0, 0.5);
+                if (hasPlayerClearance(adjacentLocation)) {
                     return adjacentLocation;
                 }
             }
 
-            Location topOfBlock = hitBlock.getLocation().add(0.5, 1.0, 0.5);
-            if (isSafeLocation(topOfBlock, false)) {
-                return topOfBlock;
-            }
-
-            return null;
+            var topOfBlock = hitBlock.getLocation().add(0.5, 1.0, 0.5);
+            return hasPlayerClearance(topOfBlock) ? topOfBlock : null;
         }
 
-        Vector maxOffset = lookDirection.clone().normalize().multiply(MAX_DISTANCE);
-        Location airDestination = eyeLocation.clone().add(maxOffset);
-        if (isSafeLocation(airDestination, false)) {
-            return airDestination;
-        }
-
-        return null;
+        var airDestination = eyeLocation.clone().add(lookDirection.normalize().multiply(MAX_DISTANCE));
+        return hasPlayerClearance(airDestination) ? airDestination : null;
     }
 
-    private boolean isSafeLocation(Location location, boolean requireGround) {
-        Block feetBlock = location.getBlock();
-        Block headBlock = feetBlock.getRelative(BlockFace.UP);
-        Block groundBlock = feetBlock.getRelative(BlockFace.DOWN);
-
-        if (feetBlock.getType().isSolid() || headBlock.getType().isSolid()) {
-            return false;
-        }
-
-        return !requireGround || groundBlock.getType().isSolid();
+    private boolean hasPlayerClearance(Location location) {
+        var feetBlock = location.getBlock();
+        var headBlock = feetBlock.getRelative(BlockFace.UP);
+        return !feetBlock.getType().isSolid() && !headBlock.getType().isSolid();
     }
 }

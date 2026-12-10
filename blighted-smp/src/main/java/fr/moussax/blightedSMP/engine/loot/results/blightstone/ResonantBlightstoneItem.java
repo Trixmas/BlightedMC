@@ -5,7 +5,6 @@ import fr.moussax.bedrock.text.Messenger;
 import fr.moussax.bedrock.ui.actionbar.Actionbar;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.content.sound.BlightedSounds;
-import fr.moussax.blightedSMP.engine.items.BlightedItem;
 import fr.moussax.blightedSMP.engine.items.abilities.AbilityTrigger;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
 import fr.moussax.blightedSMP.engine.items.registry.ItemRegistry;
@@ -14,60 +13,70 @@ import fr.moussax.blightedSMP.engine.player.hud.PlayerHudManager;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.jspecify.annotations.NonNull;
 
 import java.time.Duration;
-
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * Representation of a consumable Resonant Blightstone item carrying a Blight currency quantity.
+ * Represents a redeemable Resonant Blightstone containing a fixed amount of Blight.
  *
- * @param amount quantity of Blight carried by this blightstone item
+ * <p>The sealed amount is stored in the item's persistent data and reflected
+ * in its lore. Each unit in a stack carries the same amount.</p>
+ *
+ * @param amount the amount of Blight sealed per item
  */
 public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack> {
 
+    /**
+     * Persistent data key storing the sealed Blight amount as an integer.
+     */
     public static final NamespacedKey BLIGHT_KEY = BlightedSMP.getInstance() != null
             ? new NamespacedKey(BlightedSMP.getInstance(), "blight")
-            : NamespacedKey.fromString("blightedsmp:blight");
+            : Objects.requireNonNull(NamespacedKey.fromString("blightedsmp:blight"));
 
     /**
-     * Constructs a ResonantBlightstoneItem by reading the currency quantity from an existing item stack's persistent data.
+     * Reads the sealed Blight amount from an existing item stack.
      *
-     * @param itemStack item stack containing blightstone persistent data
+     * <p>Defaults to {@code 1} when the persistent value is absent.
+     * The stack's custom item identity is not validated.</p>
+     *
+     * @param itemStack the source item stack
+     * @throws NullPointerException if the stack has no item metadata
      */
-    public ResonantBlightstoneItem(ItemStack itemStack) {
-        ItemMeta meta = Objects.requireNonNull(itemStack.getItemMeta(), "itemMeta cannot be null");
-        PersistentDataContainer pdc = meta.getPersistentDataContainer();
-        Integer value = pdc.get(BLIGHT_KEY, PersistentDataType.INTEGER);
-        this(value != null ? value : 1);
+    public ResonantBlightstoneItem(@NonNull ItemStack itemStack) {
+        var meta = Objects.requireNonNull(itemStack.getItemMeta(), "itemMeta cannot be null");
+        var storedAmount = meta.getPersistentDataContainer().get(BLIGHT_KEY, PersistentDataType.INTEGER);
+        this(storedAmount != null ? storedAmount : 1);
     }
 
     /**
-     * Adds this blightstone's Blight quantity to a player's balance.
+     * Credits the sealed Blight amount to the player's balance without
+     * consuming the item.
      *
-     * @param player player receiving the Blight
+     * @param player the player receiving the Blight
+     * @throws ArithmeticException if the resulting balance exceeds integer capacity
+     * @see BlightedPlayer#addBlight(int)
      */
-    public void addBlight(BlightedPlayer player) {
+    public void addBlight(@NonNull BlightedPlayer player) {
         player.addBlight(amount);
     }
 
     /**
-     * Ability handler for consuming Resonant Blightstone items on player interaction.
+     * Redeems a Resonant Blightstone through right-click interaction,
+     * consuming one item and crediting its sealed Blight to the player.
      */
     public static class ResonantBlightstoneAbility implements ItemAbility<PlayerInteractEvent> {
 
         @Override
-        public String getName() {
+        public @NonNull String getName() {
             return "Consume Blightstone";
         }
 
         @Override
-        public AbilityTrigger getTrigger() {
+        public @NonNull AbilityTrigger getTrigger() {
             return AbilityTrigger.RIGHT_CLICK;
         }
 
@@ -76,29 +85,36 @@ public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack>
             return false;
         }
 
+        /**
+         * Redeems one blightstone from the interacting hand.
+         *
+         * <p>Activation is rejected if the held stack no longer matches
+         * the event item or contains a non-positive Blight amount.
+         * Successful redemption consumes one item and displays feedback.</p>
+         *
+         * @param blightedPlayer the player redeeming the blightstone
+         * @param event          the triggering interaction
+         * @return {@code true} if redemption completes successfully
+         */
         @Override
-        public boolean triggerAbility(PlayerInteractEvent event) {
+        public boolean triggerAbility(@NonNull BlightedPlayer blightedPlayer, @NonNull PlayerInteractEvent event) {
             var hand = event.getHand();
             if (hand == null || event.getItem() == null) return false;
-            var player = event.getPlayer();
+
+            var player = blightedPlayer.getPlayer();
             var inventory = player.getInventory();
             var heldItem = inventory.getItem(hand);
             if (heldItem == null || heldItem.getAmount() <= 0 || !heldItem.isSimilar(event.getItem())) return false;
 
-            var blightedPlayer = BlightedPlayer.get(player);
-            if (blightedPlayer == null) return false;
-
             var blightstone = new ResonantBlightstoneItem(heldItem);
-
             if (blightstone.amount <= 0) {
-                Messenger.warn(event.getPlayer(), "This blightstone doesn't have any Blight to redeem.");
+                Messenger.warn(player, "This blightstone doesn't have any Blight to redeem.");
                 return false;
             }
 
             blightstone.addBlight(blightedPlayer);
             heldItem.setAmount(heldItem.getAmount() - 1);
             inventory.setItem(hand, heldItem.getAmount() == 0 ? null : heldItem);
-            event.setCancelled(true);
 
             Actionbar.sendSlotAlert(
                     player,
@@ -113,19 +129,22 @@ public record ResonantBlightstoneItem(int amount) implements Supplier<ItemStack>
     }
 
     /**
-     * Constructs the {@link ItemStack} for this blightstone with lore and persistent data applied.
+     * Creates an independent item stack from the registered blightstone definition.
      *
-     * @return constructed blightstone item stack
+     * <p>Stores the sealed amount in persistent data and updates any existing
+     * sealed-Blight lore lines to reflect that amount.</p>
+     *
+     * @return the configured blightstone item stack
      */
     @Override
     public ItemStack get() {
-        BlightedItem prototype = ItemRegistry.getOrThrow("RESONANT_BLIGHTSTONE");
-        ItemStack itemStack = prototype.toItemStack();
+        var prototype = ItemRegistry.getOrThrow("RESONANT_BLIGHTSTONE");
+        var itemStack = prototype.toItemStack();
 
-        ItemMeta meta = Objects.requireNonNull(itemStack.getItemMeta(), "itemMeta cannot be null");
+        var meta = Objects.requireNonNull(itemStack.getItemMeta(), "itemMeta cannot be null");
         meta.getPersistentDataContainer().set(BLIGHT_KEY, PersistentDataType.INTEGER, amount);
 
-        List<String> lore = meta.getLore();
+        var lore = meta.getLore();
         if (lore != null) {
             lore.replaceAll(line -> line.startsWith("§8 Blight Sealed:") ? "§8 Blight Sealed: §3" + this.amount + "❖" : line);
             meta.setLore(lore);

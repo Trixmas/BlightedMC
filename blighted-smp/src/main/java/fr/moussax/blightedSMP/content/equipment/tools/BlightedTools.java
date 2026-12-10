@@ -12,25 +12,29 @@ public class BlightedTools implements RegistryModule<Consumer<BlightedItem>> {
 
     @Override
     public void register(Consumer<BlightedItem> registry) {
-        BlightedItem magmaRod = new BlightedItem("CINDER_CASTER", ItemType.LAVA_FISHING_ROD, ItemRarity.RARE, Material.FISHING_ROD);
-        magmaRod.setDisplayName("Cinder Caster");
-        magmaRod.description(
-                "A heat-tempered rod built to",
-                "cast through §cboiling lava§7, pulling ",
-                "relics from beneath the inferno."
+        BlightedItem cinderCaster = new BlightedItem("CINDER_CASTER", ItemType.LAVA_FISHING_ROD, ItemRarity.RARE, Material.FISHING_ROD);
+        cinderCaster.setDisplayName("Cinder Caster");
+        cinderCaster.addLore(
+                "",
+                "§7 A heat-tempered rod built to",
+                "§7 cast through §cboiling lava§7, pulling",
+                "§7 relics from beneath the inferno.",
+                ""
         );
-        magmaRod.fireResistant();
+        cinderCaster.fireResistant();
 
-        BlightedItem voidRod = new BlightedItem("VOID_TETHER_ROD", ItemType.VOID_FISHING_ROD, ItemRarity.UNIQUE, Material.FISHING_ROD);
-        voidRod.setDisplayName("Void-Tether Rod");
-        voidRod.description(
-                "An anomaly weighted to sink",
-                "through §5weightless darkness§7, ",
-                "tethering adrift relics from",
-                "the empty void."
+        BlightedItem voidTetherRod = new BlightedItem("VOID_TETHER_ROD", ItemType.VOID_FISHING_ROD, ItemRarity.UNIQUE, Material.FISHING_ROD);
+        voidTetherRod.setDisplayName("Void-Tether Rod");
+        voidTetherRod.addLore(
+                "",
+                "§7 An anomaly weighted to sink",
+                "§7 through §5weightless darkness§7, ",
+                "§7 tethering adrift relics from",
+                "§7 the empty void.",
+                ""
         );
 
-        registry.accept(magmaRod);
-        registry.accept(voidRod);
+        registry.accept(cinderCaster);
+        registry.accept(voidTetherRod);
     }
 }
