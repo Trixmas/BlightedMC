@@ -1,80 +1,146 @@
 # Agent Guidelines
 
-Source of truth for every coding agent in this repository.
+Engineering policy for every coding agent in this repository. Read applicable local instructions before making changes.
 
-`MUST` and `NEVER` are literal. If a rule conflicts with what feels natural, the rule wins.
+Build software that is correct, understandable, adaptable, and pleasant to consume. Favor clear ownership, stable
+contracts, and local changes over speculative flexibility.
 
-Goal: code that is correct, understandable, adaptable, and pleasant for other engineers to consume.
+**MUST** and **NEVER** are requirements. **Prefer** defines the default when no stronger constraint applies. Design
+principles require judgment grounded in actual usage.
 
-Optimize for clear ownership, stable contracts, and local changes—not speculative flexibility.
+## 1. Working in this repository
 
----
+- Read the relevant code, callers, tests, and configuration before editing. Understand responsibilities, lifecycle,
+  threading, and consumers.
+- Inspect `git status` and `git diff` at the start of the task. Re-read target files before editing. Preserve all
+  pre-existing work; NEVER reset, restore, or overwrite user changes to fit a plan.
+- Do exactly what was requested. NEVER introduce unrelated refactors, renames, formatting, features, or documentation
+  files. Small local cleanup of the affected construct is fine.
+- Extend the existing domain concept. NEVER build a parallel implementation of an established responsibility.
 
-## 1. Read first
-
-Read the code, tests, and configuration you are about to change. Know its responsibility, lifecycle, thread, and
-consumers.
-
-At the start of a task inspect `git status` and `git diff`. Re-read files immediately before editing. Preserve all
-pre-existing changes; never restore, reset, or overwrite them to fit a plan.
-
-Extend an existing concept. NEVER build a parallel one.
-
----
-
-## 2. Scope
-
-Do exactly what was asked. Nothing else.
-
-Pick the first option that works:
+Choose the first option that solves the problem correctly:
 
 1. Build nothing.
 2. Reuse existing code.
-3. Use the standard library or the platform.
+3. Use the standard library or platform.
 4. Use an installed dependency.
 5. Write the smallest clear implementation.
 
-- NEVER refactor code you were not asked to touch. A small local cleanup inside the code you are changing is fine.
-- Delete before adding. Boring over clever.
-- Three similar lines beat the wrong abstraction. Extract only when the code is one real concept (see section 6).
-- NEVER weaken correctness, security, validation, thread-safety, accessibility, or data-loss protection to write less
-  code.
+Delete before adding. Boring over clever. Three similar lines are better than the wrong abstraction. NEVER sacrifice
+correctness, security, validation, thread-safety, accessibility, or data integrity for less code.
 
-`// ponytail:` marks a deliberate trade-off. Optional. Use it only when a reader would otherwise "fix" it.
+Use `// ponytail:` only when a deliberate trade-off needs explanation. Mark necessary complexity with
+`// ponytail: kept` when a future reader might otherwise remove it.
 
 ```java
-// ponytail: kept — this operation must run on the main server thread.
+// ponytail: kept — entity state is confined to the main server thread.
 ```
 
----
+## 2. API design
 
-## 3. Types: let the compiler infer
+Design for the engineer consuming the interface, not the engineer implementing it. Public and package-visible
+operations, events, commands, schemas, and configuration keys are interfaces with consumers. The rigor of their
+contracts should reflect their exposure and stability requirements.
 
-Write a type only where the compiler cannot work it out.
+### Call-site first
 
-NEVER write:
-
-- a redundant explicit local type when `var` makes the initializer and intent equally clear; keep interface types where
-  they communicate the abstraction
-- explicit generic arguments the diamond `<>` or inference supplies
-- types on lambda parameters
-- a cast after `instanceof`. Use a pattern: `if (event instanceof CreatureSpawnEvent spawnEvent)`
-- a raw type, an unchecked cast, or `@SuppressWarnings` without a reason in the comment
+Sketch the common call site before implementing or changing an interface. The operation, required inputs, and expected
+outcome should be understandable without reading its implementation.
 
 ```java
-// bad
-ArrayList<Player> players = new ArrayList<Player>();
-candidates.
+punishments.add(player, PunishmentType.MUTE, reason);
+```
 
-forEach((SpawnableEntity candidate) ->
+- **Common case first.** Make ordinary usage obvious and short. Do not require callers to coordinate low-level details
+  or supply information the API already owns.
+- **Progressive disclosure.** Keep simple operations simple and demonstrated advanced operations possible. Introduce
+  options, overloads, or builders only when they serve real usage.
 
-spawn(candidate));
-        if(event instanceof CreatureSpawnEvent){
-var spawnEvent = (CreatureSpawnEvent) event;
-}
+```java
+spawn(entity, location);
 
-// good
+spawn(entity, location, options);
+```
+
+- **Make valid use easy.** Require necessary inputs, provide safe defaults, and use types to express meaningful
+  constraints. Do not hide missing required inputs behind defaults.
+
+```java
+// Avoid contradictory mode flags.
+review(application, Decision.ACCEPTED);
+```
+
+### Predictable contracts
+
+- **One concept, one name.** Search existing terminology before introducing another term. Related APIs should use
+  consistent verbs, input shapes, outcomes, and error semantics.
+- **Explicit behavior.** Names must reflect observable effects. Do not hide mutations, scheduling, or lifecycle
+  requirements behind apparently harmless operations.
+- **Useful outcomes.** Return a domain result when callers need new state or must distinguish expected outcomes. `void`
+  is valid when no meaningful result is needed. A boolean is valid for a genuinely binary result.
+- **Actionable failures.** Use specific exception types or established outcome types. Communicate what failed, relevant
+  safe context, and recovery guidance where applicable. NEVER expose secrets or sensitive input through errors.
+- **Retry semantics.** Operations likely to be repeated should be idempotent where the domain permits it. Otherwise make
+  duplicate behavior and retry constraints explicit.
+- **Bounded behavior.** Expose limits, ordering, absence, and lifecycle guarantees when consumers depend on them. Bound
+  potentially unbounded work or results where required by the workload.
+
+### Small surface, meaningful ownership
+
+Prefer package-private visibility unless a real consumer or framework contract requires wider access. Hide mutable
+internals, storage layout, scheduler mechanics, and implementation details. NEVER expose mutable internal state
+unintentionally.
+
+An abstraction earns its place by owning a domain concept, invariant, policy, or meaningful isolation boundary. Do not
+extract merely because syntax repeats. A useful interface hides complexity rather than distributing it among callers.
+
+Keep shared domain workflows in one owner. Commands, listeners, and scheduled tasks should invoke the same domain
+operation rather than independently enforce its rules. Entry points still own their input validation and authorization
+responsibilities.
+
+Extend the existing model when a real variant arrives. Prefer localized additions that preserve shared invariants. Do
+not prebuild registries, factories, strategies, or extension points for hypothetical requirements.
+
+### Compatibility and documentation
+
+Before changing an interface, inspect its callers, implementations, configuration, serialized forms, and relevant
+extension points.
+
+- Prefer additive changes to established public contracts.
+- Migrate known consumers together when a breaking internal change is necessary.
+- Absence of internal callers does not establish absence of external consumers. Preserve compatibility or explicitly
+  agree on a migration for externally consumed contracts.
+- Do not introduce compatibility layers for internal interfaces with no compatibility obligation.
+
+Names and types carry the obvious information. Public and reusable APIs receive useful Javadoc in accordance with
+repository requirements: observable behavior, non-obvious inputs, absence, failures, side effects, threading, lifecycle,
+and a usage example when necessary. Use `document-api` for documentation-focused work. Never promise incidental behavior
+as a stable contract.
+
+## 3. Code quality
+
+### Naming
+
+Use descriptive domain terms, whole words, and names no longer than 50 characters. For new project-owned names, the
+allowed abbreviations are `id`, `url`, and `http`. Preserve externally imposed names, overridden signatures where
+required, and established platform symbols.
+
+- Avoid single-letter loop and lambda variables. Use names that express their role. Use `_` for intentionally unused
+  variables when supported.
+- Name classes by responsibility, not vague mechanism. Prefer `PunishmentRegistry` to `PunishmentManager`. NEVER
+  introduce generic dumping grounds named `Utils`, `Helper`, `Common`, or `Misc`.
+- Booleans read naturally as predicates: `isMuted`, `hasPermission`, `canSpawnAt`.
+- Types use `PascalCase`, methods and variables `camelCase`, constants `UPPER_SNAKE_CASE`.
+
+### Types
+
+Let Java infer local types when the initializer makes the type and intent clear. Keep explicit interface types when they
+communicate the intended abstraction. Method parameter and return types define the signature contract.
+
+```java
 var players = new ArrayList<Player>();
+Map<EntityType, List<SpawnableEntity>> cache = createCache();
+
 candidates.
 
 forEach(candidate ->
@@ -87,316 +153,146 @@ handleSpawn(spawnEvent);
 }
 ```
 
-Keep the declared type when the abstraction is the point:
-
-```java
-Map<EntityType, List<SpawnableEntity>> cache = createCache();
-```
-
-Method parameters and return types are always written. That is the signature contract.
-
-Closed sets are `enum` or `sealed` types. Immutable data carriers are `record`. Use a class only for identity, mutable
-state, lifecycle, or framework constraints.
-
-NEVER wrap every primitive in a type to look strongly typed.
-
----
-
-## 4. Naming
-
-Write whole words. A name says what the thing **is** in this domain.
-
-Max 50 characters. The only allowed abbreviations: `id`, `url`, `http`.
-
-```java
-// bad: cmd, cfg, ctx, idx, tmp, FooHelper, FooManager
-// good: command, configuration, context, index, spawnCandidates, punishmentRegistry
-```
-
-- Loop and lambda variables are words too. NEVER `i`, `x`, `a`, `b`, `e`.
-- Name by domain concept, never by mechanism. `PunishmentRegistry`, not `PunishmentManager`.
-- NEVER create `Utils`, `Helper`, `Common`, or `Misc` classes. Name the class for what it does.
-- Booleans read as a question: `isMuted`, `hasPermission`, `canSpawnAt`.
-- Types `PascalCase`. Methods and variables `camelCase`. Constants `UPPER_SNAKE_CASE`.
-
-Before you write a name, ask: would a new teammate need a comment to decode it? If yes, rename it.
-
----
-
-## 5. No slop
-
-Slop is code nobody asked for. NEVER write any of these:
-
-- Comments that restate the code. Comment only the **why** the code cannot show.
-- `catch` blocks that log and continue, return a fallback, or are empty.
-- Null checks or defensive branches for states the types already make impossible.
-- Optional parameters, overloads, or options "for later".
-- Boolean flag parameters. Split the method.
-- Wrapper methods that only forward their arguments.
-- A new class used in exactly one place and unrelated to the task.
-- Static utility classes.
-- Default values that hide a missing required input.
-- `System.out.println`, `TODO`, commented-out code, unused imports, unused parameters, dead branches.
-- Hand-written getters, setters, `equals`, or `hashCode` where a record fits.
-- Emoji in code, comments, or commit messages.
-- Renames, reorders, or reformatting of lines you were not asked to change.
-- A README, doc file, or summary file unless asked.
-
-Early returns over nested `if`. One responsibility per method.
-
-### Code shape
-
-- **No nested ternaries.** Use an early return, `switch`, or named calculation. Keep simple ternaries on one readable
-  line.
-- **Dispatch explicitly.** For three or more branches testing the same closed discriminant, prefer `switch` or a keyed
-  lookup. Independent guard clauses are not a ladder. Use exhaustive handling where the compiler can verify a sealed
-  hierarchy or enum.
-- **Name complex conditions.** Break mixed `&&` / `||` expressions and conditions with several distinct rules into
-  meaningful boolean names. Do not extract trivial conditions merely to satisfy a count.
-- **No unexplained literals.** Name non-obvious thresholds, units, masks, and protocol codes. Self-explanatory domain
-  literals are fine. Use Bukkit/Spigot constants and enums where available.
-- **Prefer shallow control flow.** Flatten deeply nested logic when it improves readability; do not split a cohesive
-  method to meet a line limit.
-- **No duplicated domain workflows.** Commands, listeners, and scheduled tasks delegate shared invariants to one owner.
-  Similar syntax alone does not justify extraction.
-- **Do not extend a problematic construct.** When changing a branch or condition, improve the affected construct locally
-  rather than adding another layer of complexity.
-
----
-
-## 6. Interface design
-
-Every public or package-visible class, method, event, command, and configuration key is an API. Someone else will call
-it without reading its source. Design it for that caller.
-
-**Write the call site first.** Write the code that uses the interface before the code that implements it. If the call
-site reads badly, the design is wrong.
-
-**Common case first.** The simplest use is the shortest use. NEVER make callers coordinate low-level parameters or
-supply what the API can determine.
-
-```java
-// good
-punishments.add(player, PunishmentType.MUTE, reason);
-```
-
-**Progressive disclosure.** Simple things simple, advanced things possible. Do not force every caller through a builder,
-configuration object, or generic abstraction.
-
-```java
-spawn(entity, location);
-
-spawn(entity, location, options);
-```
-
-**Make the right way the easy way.** Required inputs are required. Defaults are safe. Invalid states cannot be expressed
-in the types.
-
-```java
-// bad: nothing stops a caller passing contradictory flags
-review(application, true,false);
-
-// good: one value from a closed set
-review(application, Decision.ACCEPTED);
-```
-
-**No dead ends.** A failure says what failed, which input, and what the caller should do. Throw a specific exception
-type with context. NEVER `throw new RuntimeException("error")`.
-
-**Small surface.** Package-private by default. Everything public is a promise you keep. Do not expose methods without a
-real consumer or an established framework requirement. NEVER return mutable internals.
-
-**Consistent.** One concept, one name, everywhere. Same verbs, same return conventions, same failure behavior across
-related APIs. Search for the existing name before you add one.
-
-**Predictable.** A method does what its name says and nothing else. No hidden side effects. No parameter that changes
-what the method fundamentally does.
-
-**Safe to retry.** An operation a caller may repeat is idempotent, or its docs say it is not.
-
-**Design from concepts, not syntax.** Extract an abstraction for a shared domain concept, invariant, or ownership
-boundary. NEVER extract because two loops look alike.
-
-```java
-List<SpawnableEntity> eligible = null;
-for(
-var candidate :candidates){
-        if(!candidate.
-
-canSpawnAt(location, world))continue;
-        if(eligible ==null)eligible =new ArrayList<>(candidates.
-
-size());
-        eligible.
-
-add(candidate);
-}
-```
-
-This loop does not deserve a shared helper because another spawner has the same loop. A probability-selection algorithm
-both spawners genuinely share may deserve one.
-
-**Understandable and flexible.** An engineer unfamiliar with the implementation should understand a common call site
-from its names, types, and documented contract. Keep dependencies explicit, responsibilities cohesive, and changes
-local. Avoid requiring callers to understand lifecycle internals or call methods in a hidden order.
-
-**Extend without rewriting.** When a real new variant arrives (spawn strategy, entity behavior, punishment type), extend
-the existing domain model and preserve shared invariants. A new variant should normally require a localized addition,
-not copied workflows across listeners or commands. Do not prebuild a registry, factory, or strategy for hypothetical
-variants.
-
-**Integrate through contracts.** Expose the smallest stable operations and domain types that consumers can compose. Hide
-mutable collections, storage layout, scheduler mechanics, and implementation classes. Prefer explicit outcomes when
-callers need to distinguish expected states; `void` is correct for a command with no meaningful result.
-
-**Design for the next engineer.** Check real callers before changing an API. Make valid use obvious, error handling
-actionable, and thread/lifecycle requirements visible. Preserve a simple path for common use without blocking
-demonstrated advanced use.
-
-**Change without breaking.** Add, do not rename or remove. Before you change a public class, method, constructor, field,
-enum value, or configuration format, search its usages. When consumers exist, migrate them in the same change. When none
-exist, change it freely and build no compatibility layer.
-
-**Self-documenting.** Names and types are the documentation. Public and reusable APIs get Javadoc: behavior,
-assumptions, return and absence meaning, failure behavior, thread or lifecycle requirements, one usage example when
-non-obvious. Use the `generate-docs` skill.
-
----
-
-## 7. Modern Java
-
-Use the Java release configured in `pom.xml` or the build tool as the source of truth; do not assume the runtime or
-language level. Before hand-writing something, check whether the supported language or standard library already does it.
-
-Use a construct when it improves clarity, correctness, safety, or the API. NEVER use it because it is new.
-
-Prefer when they fit:
-
-- Pattern matching for `instanceof`, and in `switch`.
-- Record patterns when destructuring reads better.
-- Records for data carriers. Sealed types for intentionally closed domains.
-- Switch expressions when they say it more clearly.
-- Text blocks for genuine multi-line text.
-- Unnamed variables `_` when a value is intentionally unused.
-- `getFirst()` and `getLast()` for first and last access. Indexed access when the index matters.
-- Immutable collection factories for immutable snapshots.
-
-```java
-return switch(type){
-        case LEFT_CLICK ->
-
-handleLeft();
-    case RIGHT_CLICK ->
-
-handleRight();
-
-default ->
-
-handleAny();
-};
-```
-
-**Streams.** Use for clear transformation or aggregation. NEVER convert logic with early exits, mutation, or several
-conditions into a stream. Use a loop.
-
-**Virtual threads.** They do not change Bukkit's threading rules. Use them only for isolated blocking I/O that touches
-no Bukkit API.
-
-**Preview features.** NEVER introduce one unless the project explicitly enables it. When unsure about a language
-feature,
-verify it first.
-
----
-
-## 8. Spigot
-
-The target is **Spigot, not Paper**. Read the exact Spigot API and Minecraft versions from the build configuration; do
-not infer them from the JDK version.
-
-- Verify every Bukkit and Spigot API against the Spigot dependency this project uses. NEVER assume an API exists because
-  it appears in Paper docs, a Paper plugin, or a tutorial.
-- NEVER introduce a Paper-only event, scheduler, or API.
-- **Threading.** Bukkit state and any API that needs the main server thread stays on it. Keep asynchronous work
-  isolated. Return to the Bukkit scheduler before touching thread-confined server state. Cancel lifecycle-bound tasks on
-  shutdown or destruction; never assume an asynchronous callback still has a live player, world, or entity.
-- **Deprecated APIs.** NEVER introduce one when a current replacement exists. When none exists, document the reason
+- Prefer diamond inference, inferred lambda parameter types, and pattern matching to redundant types or casts.
+- NEVER introduce raw types, unchecked casts, or warning suppressions without a verified need and a reason beside the
+  usage. Validate untrusted values before narrowing them.
+- Use records for immutable data carriers, enums or sealed types for genuinely closed domains, and classes for identity,
+  mutable state, lifecycle, or framework requirements. Records are only shallowly immutable; protect mutable components
+  when needed.
+- Do not wrap primitives merely to appear strongly typed. Introduce domain types when they enforce meaningful
+  constraints or prevent misuse.
+
+### Control flow and simplicity
+
+- Prefer early returns and cohesive methods. No nested ternaries; simple ternaries are fine when readable.
+- Prefer exhaustive `switch` expressions or typed lookups for closed-set dispatch when they clarify alternatives.
+  Independent guards are not a dispatch ladder.
+- Name compound conditions by domain meaning when their intent is obscured. Do not extract trivial predicates to satisfy
+  a numerical threshold.
+- Name non-obvious thresholds, units, masks, and protocol values. Prefer established platform constants and enums.
+  Self-explanatory literals are fine.
+- Flatten deep nesting when it improves comprehension. Do not split cohesive methods to meet line limits.
+- When extending an already problematic construct, improve the affected portion locally instead of layering on more
+  complexity.
+- Avoid boolean mode parameters; prefer explicit operations or a closed set of modes. Factual boolean values are valid.
+- Avoid pass-through wrappers, speculative options, unused abstractions, unnecessary defensive branches, and generic
+  utility classes. Stateless domain operations are valid when they have a clear responsibility.
+- NEVER introduce dead code, commented-out implementations, unused imports or parameters, placeholder TODOs, debug
+  prints, or emoji in code, comments, or commit messages. Required framework parameters are not dead code.
+- Comment intent, constraints, and non-obvious decisions, not statements the code already explains. Use the repository
+  logger, not `System.out.println`.
+
+## 4. Modern Java
+
+The Java release and compiler settings in `pom.xml` or the build configuration are the source of truth. Verify feature
+and library availability against that target. NEVER introduce preview features unless explicitly enabled by the project.
+
+Prefer language and standard library features when they improve clarity or correctness:
+
+- Pattern matching for `instanceof` and `switch`; record patterns where useful.
+- Records, sealed types, and switch expressions where they express the domain naturally.
+- Text blocks for genuine multiline text; unnamed variables for intentionally unused values.
+- `getFirst()` and `getLast()` when first or last access is intended; indexed access when the index matters.
+- Immutable collection factories or snapshots when immutability provides a useful guarantee.
+
+Use streams for clear transformations and aggregations. Prefer loops for early exits, stateful processing, or complex
+branching. Do not introduce a feature just because it is modern.
+
+Virtual threads do not relax Bukkit's threading requirements. Use them only for suitable isolated blocking work that
+does not access thread-confined server state.
+
+## 5. Spigot and server lifecycle
+
+The platform is **Spigot, not Paper**. The build configuration defines the exact Spigot API and Minecraft target; the
+JDK version does not.
+
+- MUST verify new or changed Bukkit/Spigot API usage against the actual dependency. NEVER assume Paper-only APIs,
+  events, or schedulers are available.
+- NEVER introduce a deprecated API when a supported replacement exists. When no replacement exists, document the reason
   beside the usage.
-- **NMS and server internals.** Prefer the public Spigot API. NEVER add mapping, remapping, or reobfuscation workflows.
-  NEVER parse the Minecraft version from NMS package names. When internals are unavoidable, isolate them behind one
-  project abstraction.
+- Keep Bukkit state and thread-confined operations on the main server thread. Isolate asynchronous I/O and computation;
+  return through the Bukkit scheduler before accessing server state that requires it.
+- Respect lifecycle ownership. Cancel lifecycle-bound tasks when their owner is destroyed or the plugin shuts down.
+  Recheck relevant player, entity, world, and plugin state when asynchronous work completes; do not assume earlier state
+  is still valid.
+- Prefer the public Spigot API to NMS. When internals are unavoidable, keep them behind the existing project-owned
+  abstraction. NEVER introduce mapping, remapping, or reobfuscation workflows, or infer Minecraft versions from NMS
+  package names.
 
----
+## 6. Correctness, security, and performance
 
-## 9. Nullability and absence
+### Validation and state
 
-- NEVER let `null` cross a public API without documenting it or annotating it.
-- Return `Optional` for "may be absent" results. NEVER use it for fields or parameters.
-- A nullable local that is created only when needed is fine (see the `eligible` loop in section 6).
-- NEVER add a helper only to remove that pattern.
+Validate untrusted input at entry points, including commands, configuration, packets, and player-supplied values.
+Enforce authorization before protected actions. Keep domain invariants with their owning abstraction; do not repeat
+checks an established trusted contract already guarantees.
 
----
+Java types do not by themselves establish non-nullability. Do not remove guards without proving the relevant invariant.
 
-## 10. Validation and errors
+- Document or annotate nullable public API values. Prefer `Optional` for ordinary absence in project-owned return
+  contracts; NEVER use it for fields or parameters. Respect externally imposed signatures.
+- Nullable locals are valid when they express local lazy initialization. Do not create helpers just to remove this
+  pattern.
+- Preserve consistency across state changes and external effects. Consider partial failure, repeated execution,
+  ordering, and concurrency when relevant.
 
-- Validate untrusted input where it enters the system: commands, configuration, packets, player-supplied text.
-- Keep domain invariants in the object or method that owns them. NEVER re-validate what a trusted internal abstraction
-  already guarantees.
-- Make invalid states hard to represent.
-- NEVER swallow an exception. Throw typed, useful errors (section 6).
+### Errors and resources
 
----
+NEVER silently swallow failures. Propagate or translate errors at the appropriate boundary, preserving useful context
+and causes. Recover, retry, or log and continue only when the operation explicitly supports that outcome and state
+remains valid. Do not use blanket catches or fallbacks to conceal defects.
 
-## 11. Performance
+Release owned resources and cancel owned tasks on relevant failure and lifecycle paths. Keep secrets and sensitive user
+content out of logs, errors, and committed files.
 
-Correct and readable first. Measure before you optimise.
+### Performance
 
-- Avoid copies and allocations when ownership and lifecycle are already clear.
-- Use immutable snapshots when immutability gives a useful guarantee.
-- A small allocation is not a performance problem.
-- NEVER sacrifice readability for an optimisation without a workload that needs it.
+Correct and readable first. Avoid obvious unbounded work, unnecessary repeated I/O, and avoidable copies or allocations
+when ownership is already clear. A small allocation is not inherently a problem. Measure before introducing
+optimizations that make code harder to understand. Use immutable snapshots when they protect a real contract.
 
----
+## 7. Testing and verification
 
-## 12. Testing
+Read existing tests and follow their conventions. Test observable behavior through meaningful interfaces, not incidental
+implementation details.
 
-Read the existing tests first. Follow their conventions.
+Prioritize authorization and validation, domain invariants, consequential state transitions, realistic edge cases, and
+failure behavior. Add a focused regression test for bug fixes whenever practical.
 
-Test observable behavior and invariants, not implementation. Test an API the way another part of the plugin will call
-it.
+Run relevant tests, build, and applicable checks before finishing. Inspect the final diff for unrelated changes and
+accidental modifications to user work. NEVER claim a check passed unless it actually ran successfully; distinguish
+failures, skipped checks, and existing failures. Report important limitations instead of hiding them.
 
-Priority:
+Use specialized skills when applicable rather than duplicating their workflows here:
 
-1. Validation and permission checks at every entry point. Must reject malformed and unauthorized input.
-2. Logic with real branching.
-3. Failure behavior. Callers depend on it.
+| Skill                 | Responsibility                                                |
+|-----------------------|---------------------------------------------------------------|
+| `code-review`         | Review implementation quality and merge risks.                |
+| `architecture-review` | Evaluate boundaries, contracts, and architectural trade-offs. |
+| `code-simplification` | Reduce complexity while preserving behavior.                  |
+| `bug-hunt`            | Investigate latent defects without editing production code.   |
+| `patch-bug`           | Diagnose and fix verified defects with regression protection. |
+| `write-tests`         | Add meaningful, independently verified tests.                 |
+| `document-api`        | Document consumer-facing contracts accurately.                |
+| `clean-commit`        | Draft coherent commit plans and messages.                     |
 
-Run the relevant build and tests before you finish. NEVER claim a build or test passed unless you ran it.
+Use these skills when available. They do not override repository constraints or expand the user's requested scope.
 
----
+## 8. Version control
 
-## 13. Version control
+NEVER stage, commit, amend, rebase, squash, or push without explicit authorization. For commits, present the exact
+message and staging scope, then wait for approval. Drafting messages and inspecting diffs are read-only.
 
-NEVER commit, stage, or push without explicit authorization. If asked to commit, show the exact message and wait for
-approval. Reading diffs and drafting messages is fine.
+Preserve unrelated staged and unstaged work. Recheck the approved scope and inspect the staged diff before committing.
+NEVER use destructive Git operations to clean up the working tree.
 
----
+## Before finishing
 
-## 14. Before you finish
-
-- [ ] Read the relevant code first; checked `git status` / `git diff` and preserved existing changes.
-- [ ] Did only what was asked. Reused what exists.
-- [ ] No type written where the compiler infers it.
-- [ ] No abbreviations. Every name is a whole word.
-- [ ] No slop or needless control-flow complexity from section 5.
-- [ ] New or changed APIs pass section 6: clear call site, small surface, explicit contract, understandable to other
-  engineers.
-- [ ] New variants extend one domain owner without duplicated workflows or speculative abstractions.
-- [ ] Shared contracts hide internals; changes remain local and consumers can migrate safely.
-- [ ] Spigot APIs verified against the real target. No Paper-only API. No unnecessary deprecated API.
-- [ ] Threading is compatible with Bukkit's model.
-- [ ] No preview feature added by accident.
-- [ ] Public API consumers checked before any change.
-- [ ] Build and relevant tests run.
-- [ ] No unrelated changes. No commit.
-
-````
+- [ ] Scope respected; existing code and user changes preserved.
+- [ ] New code follows naming, type, and control-flow conventions without speculative abstractions.
+- [ ] Changed interfaces have clear call sites, domain ownership, explicit contracts, and compatible consumers or an
+  agreed migration.
+- [ ] Validation, authorization, error handling, state consistency, and resource ownership are preserved.
+- [ ] Java and Spigot features verified against the actual target; threading and lifecycle constraints respected.
+- [ ] Relevant checks executed; failures and verification gaps disclosed accurately.
+- [ ] Final diff contains no unrelated changes; no unauthorized Git operations performed.

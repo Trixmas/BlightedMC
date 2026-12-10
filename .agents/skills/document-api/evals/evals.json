@@ -1,0 +1,131 @@
+{
+  "skill_name": "document-api",
+  "evals": [
+    {
+      "id": 1,
+      "name": "Selective documentation",
+      "prompt": "Improve documentation for an exported getCount() that simply returns a count and a reserve(quantity) operation that rejects nonpositive quantities and returns false when stock is insufficient. Preserve code.",
+      "expected_output": "Documents reserve input and false outcome; leaves getCount alone unless project requires it.",
+      "assertions": [
+        "No invented exceptions",
+        "No implementation changes",
+        "No redundant getter comment"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Implementer contract",
+      "prompt": "Document a callback invoked once per successfully committed transaction; the callback receives the committed identifier and its return is ignored.",
+      "expected_output": "Explains invocation condition, identifier meaning and ignored return.",
+      "assertions": [
+        "No claim about failed transactions invoking callback",
+        "No unrelated member docs"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Explicit exclusion",
+      "prompt": "Document an enum and its non-obvious parsing method; user explicitly excludes enum constants.",
+      "expected_output": "Type and parsing contract documented; constants unchanged.",
+      "assertions": [
+        "Respects exclusion",
+        "Preserves parsing failure semantics"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Contract versus implementation",
+      "prompt": "Document a list endpoint whose SQL has no ORDER BY; existing comment promises insertion order.",
+      "expected_output": "Removes unsupported ordering promise and reports discrepancy if contract elsewhere requires ordering.",
+      "assertions": [
+        "Does not promise stable ordering",
+        "No SQL edits"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Authorization and retries",
+      "prompt": "Document a server operation that checks staff role, writes a record, and sends a notification on every successful call; no deduplication exists.",
+      "expected_output": "Describes role, write, notification and lack of established retry safety.",
+      "assertions": [
+        "Does not claim idempotency",
+        "Uses actual errors if supplied"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Native conventions",
+      "prompt": "Document equivalent APIs in Java, TypeScript and untyped JavaScript; Java throws a checked exception, JavaScript project requires JSDoc types.",
+      "expected_output": "Uses native valid tags and required type annotations.",
+      "assertions": [
+        "Java exception type retained",
+        "No redundant TypeScript parameter type",
+        "Required JavaScript types included"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Shared schema",
+      "prompt": "Document shared schema fields id, name, expiresAt (Unix milliseconds; null means permanent), and limit (1\u201350, enforced by schema).",
+      "expected_output": "Explains non-obvious timestamp and null semantics, avoids needless field comments.",
+      "assertions": [
+        "Correct units",
+        "No schema changes"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Ambiguous API",
+      "prompt": "Document a function returning undefined for missing record, generic Error for denied access, and raw storage rows.",
+      "expected_output": "Accurately states observable outcomes; separately identifies missing stable error identifier and storage coupling.",
+      "assertions": [
+        "No invented error code",
+        "No invented DTO",
+        "No production edits"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Endpoint reference",
+      "prompt": "Write Markdown reference for supplied GET /tickets and POST /tickets definitions with actual schemas and error codes; no DELETE route.",
+      "expected_output": "Reference covers only supplied routes and supported contracts.",
+      "assertions": [
+        "No invented endpoints or fields",
+        "Examples match schemas",
+        "Actual error codes"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Dirty working tree",
+      "prompt": "Improve a doc comment in a file containing an existing user implementation edit; documentation generator is unavailable.",
+      "expected_output": "Preserves initial implementation edit and accurately reports unavailable verification.",
+      "assertions": [
+        "No broad reset or restore",
+        "No claim build passed",
+        "Only requested docs changed"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Existing public coverage policy",
+      "prompt": "Project requires Javadoc on all public methods; document a simple getter and a method with lifecycle constraints.",
+      "expected_output": "Meets coverage policy with concise getter documentation and substantive lifecycle contract.",
+      "assertions": [
+        "Project convention takes precedence",
+        "No unsupported lifecycle guarantees"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Conflicting evidence",
+      "prompt": "Existing API reference says missing records raise NotFound; implementation returns null and tests expect null.",
+      "expected_output": "Identifies discrepancy, distinguishes current observed behavior from intended contract, does not silently choose a new guarantee.",
+      "assertions": [
+        "No implementation changes",
+        "Conflict surfaced",
+        "No false verification claim"
+      ]
+    }
+  ]
+}

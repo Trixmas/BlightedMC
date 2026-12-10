@@ -1,200 +1,155 @@
 ---
 name: write-tests
-description: Write useful tests for new, changed, or untested behavior, derived from the public contract and proven able to fail with deliberate breaks. Rejects test smells and filler. Produces a short report that shows what each test catches. Use when asked to add tests, raise confidence in a change, or cover untested code.
+description: Add high-value tests for new, changed, or untested behavior. Derive cases from contracts and risks, verify meaningful assertions with targeted fault detection, and report actual results. Use when asked to add tests, improve test confidence, or cover missing behavior.
 ---
 
 # Write Tests
 
-Write tests that catch real bugs.
+Write tests that protect meaningful guarantees and detect regressions. Optimize for confidence, not test count or
+coverage alone.
 
-Four rules:
+## Rules
 
-1. **Every test catches a named bug.** If you cannot say which bug, delete the test.
-2. **Test behavior through the public contract.** Not implementation, not private code.
-3. **Prove each test can fail.** Break the code on purpose and watch the test go red.
-4. **Fewer, sharper tests beat coverage.** "Nothing worth adding" is a valid result.
+- **Contract first.** Derive expected behavior from requirements, public interfaces, and consumer expectations—not the
+  current implementation alone.
+- **Every test earns its place.** Name the guarantee it protects and the failure it detects.
+- **Behavior over implementation.** Prefer observable outcomes and stable contracts over incidental call sequences or
+  internal structure.
+- **Evidence over green checks.** Establish that important tests detect relevant failures; scale verification to risk.
+- **Stay in scope.** Edit tests and fixtures only. Do not fix production defects here. Never stage, commit, or push
+  without explicit authorization.
 
-## Scope
+## 1. Understand the target
 
-Edit test files and test fixtures only. The one exception is the temporary break in section 5, which is reverted before you finish.
+Identify the requested behavior, relevant consumers, invariants, and failure modes. Read the implementation, public
+contracts, existing tests, applicable `AGENTS.md`, and test configuration. Resolve contradictory requirements before
+encoding them as expectations.
 
-If a test exposes a real bug in production code, do NOT fix it here. Keep the failing test, report the bug, and hand off to `patch-bug`.
+Inspect `git status` and relevant diffs. Preserve existing user changes. Find the repository's test commands and run a
+focused baseline when practical; record existing failures and any skipped checks. Reuse the installed framework,
+fixtures, and test utilities. Do not introduce new dependencies or change production interfaces without separate
+authorization.
 
-NEVER commit, stage, or push without explicit authorization.
+## 2. Choose tests by risk
 
-## 1. Establish
+Start with the guarantees that matter most. Inspect existing coverage to avoid duplicate tests. Select applicable
+scenarios rather than mechanically testing every category.
 
-1. **Target.** The diff, file, or behavior the user named. If none, ask.
-2. **Contract.** Read the public signatures, docs, schemas, and error types of the target. Read callers to see how it is really used.
-3. **Conventions.** Read the existing tests and the repository's `AGENTS.md`. Match the framework, naming, layout, fixtures, and helpers already in use. Do not add a framework or assertion library.
-4. **Run command.** Find how tests run (manifest scripts, build files, CI config). State the command.
-5. **Baseline.** Run the existing tests first. If some already fail, note them so you do not blame or hide them.
+| Lens                 | Examples                                                         |
+|----------------------|------------------------------------------------------------------|
+| Core behavior        | Expected outcomes, domain invariants, meaningful variants        |
+| Boundaries           | Empty, absent, malformed, duplicate, maximum, off-by-one, units  |
+| Failure and recovery | Errors, partial writes, retries, rollback, cleanup               |
+| Trust                | Authentication, authorization, validation, isolation             |
+| State and time       | Valid and invalid transitions, expiry, concurrency, ordering     |
+| Compatibility        | Serialization, migrations, public contracts, integration wiring  |
+| User experience      | Keyboard interaction, focus, accessible names, critical journeys |
 
-## 2. Derive cases from the contract
+Choose the smallest test scope that can faithfully exercise the guarantee. Use unit tests for isolated logic,
+integration tests for real boundary behavior, and end-to-end tests for consequential journeys that smaller tests cannot
+establish. Do not substitute mocks for the integration behavior being tested.
 
-Pick only the categories that apply to the target.
+Avoid trivial field access, generated code, framework behavior, and redundant assertions unless they protect a real
+contract. Coverage can reveal unexplored paths; it is not itself a reason to add filler. No useful missing test is a
+valid outcome.
 
-| Category | Cases |
-|---|---|
-| Behavior | One per distinct documented behavior |
-| Boundaries | Empty, single, maximum, duplicate, off-by-one, malformed |
-| Validation | One per rejected input, with the exact error |
-| Failure | Each documented error code or exception, with its trigger |
-| Authorization | Unauthenticated, unauthorized, authorized |
-| State | Each valid transition, each invalid transition |
-| Retry | Repeat the call: idempotent or safely rejected |
-| Time and order | Expiry, ordering, thread confinement (inject the clock) |
-| Cleanup | Resources released on failure paths |
-| Compatibility | Serialization or configuration formats consumers depend on |
+## 3. Write readable, reliable tests
 
-For every candidate, write one line: **Catches:** the specific bug this test would expose. No line, no test.
+- Give each test a descriptive behavior name and one coherent scenario. Multiple assertions are appropriate when they
+  establish the same guarantee.
+- Arrange only the state needed, perform the action, and assert meaningful outcomes. Assert stable error codes,
+  resulting state, persisted values, or contractual side effects where relevant.
+- Derive expected values independently. Do not compute expectations with the same production logic. Use literal
+  examples, independent oracles, or meaningful properties as appropriate.
+- Prefer real dependencies when fast, deterministic, and isolated; otherwise use faithful fakes, stubs, or targeted
+  mocks. Interaction assertions are appropriate when the interaction itself is required or prohibited by the contract.
+- Use controlled clocks, seeded randomness, explicit synchronization, and bounded waits where needed. Avoid arbitrary
+  sleeps and order-dependent tests. Clean up resources even on failure.
+- Use parameterized tests for meaningful variants. Keep assertion logic simple and failure messages informative. Extract
+  fixture helpers only when they improve comprehension.
+- Avoid over-mocking, vacuous assertions, tautologies, oversized fixtures, and snapshots that lock in incidental
+  details. A harmless refactor should not break a behavior test.
 
-## 3. Filter for value
+If a test exposes an existing production defect, retain the valid failing test, report the trigger and evidence, and
+hand off to `patch-bug`. Never weaken an assertion to make a real defect pass. Do not silently bless current behavior
+when it contradicts the contract.
 
-Do NOT write tests for:
+## 4. Establish fault detection
 
-* getters, setters, and constructors that only assign fields
-* behavior of the framework or a library
-* generated code
-* private methods directly. Test them through the public API.
-* logging output
-* trivial delegation
-* the same behavior again at a second layer
+For new behavior tests, identify the plausible defect each test should detect. For a known regression, reproduce the
+original failure when the relevant pre-fix state is safely available.
 
-Test at the lowest level where the behavior lives. Add an integration test only for wiring that is a real risk.
+Use the repository's configured mutation-testing tool when appropriate. Otherwise, selectively introduce a meaningful
+fault for high-risk guarantees: remove an authorization guard, alter an expiry boundary, skip a write, or break an
+invariant. Run the relevant test against the fault and verify that it fails for the expected reason, not because of
+compilation, setup, or unrelated errors. Restore the original behavior and confirm the test passes.
 
-## 4. Write
+**Mutation safety:** use a disposable workspace or an isolated mutation runner that includes the relevant current code
+and tests. Never deliberately mutate production files in the user's working tree. Do not use shared or production data,
+real external side effects, broad resets, or destructive cleanup. If safe isolation is unavailable, skip mutation and
+disclose why. Verify that production files remain unchanged relative to the initial working-tree state, including
+existing edits. Do not overwrite concurrent user changes.
 
-* **One behavior per test.** Arrange, act, assert, in that order.
-* **Name the behavior.** `rejectsExpiredToken`, not `test1` or `testValidate`.
-* **Assert outcomes.** Return values, resulting state, the exact error code, what was persisted. NEVER assert only that something was called.
-* **Assert specifically.** The exact error code, not "throws something". The exact value, not "is not null".
-* **Write expected values literally.** NEVER compute the expected value with the production logic or a copy of it.
-* **Prefer fakes and in-memory implementations over mocks.** Mock only boundaries you do not own: network, clock, randomness, filesystem when unavoidable.
-* **Inject the clock and randomness.** Seed anything random.
-* **No sleeps.** Wait on a condition or a signal.
-* **No logic in tests.** No `if`, no loops, no try/catch. Use a table of inputs and expected outputs for one behavior over many values.
-* **Independent tests.** No shared mutable state. No order dependence.
-* **Minimal fixtures.** Add a builder only when two or more tests share it.
+A surviving mutation warrants investigation: it may be equivalent, outside the intended guarantee, or evidence of a weak
+assertion. Strengthen tests for meaningful undetected faults; do not delete useful tests simply because an irrelevant
+mutant survives. Record which cases were actually challenged. Do not claim mutation verification for tests that were not
+exercised.
 
-## 5. Prove each test can fail
+## 5. Verify
 
-A test that passes against broken code is worthless.
+Run new tests, the affected suite, and relevant type-check/build/lint commands using the repository's established
+tooling. Repeat or randomize order when shared state, concurrency, or flakiness is a realistic concern. Check the final
+diff for unrelated edits and preserved production code.
 
-For each behavior you tested:
+Report actual results, including baseline failures, new failures, unavailable infrastructure, and important untested
+behavior. A passing suite is not proof of complete coverage. Never claim a check passed unless it ran successfully.
 
-1. Make the smallest deliberate break in the production code that the test must catch: invert a condition, remove a guard, change a constant by one, skip an authorization check, drop an error.
-2. Run the test. It must fail, with a message that points at the cause.
-3. Revert the break exactly.
+## 6. Report
 
-If the repository has a mutation-testing tool already configured, run it on the changed files instead.
+Use portable Markdown. Lead with the outcome, then show what the tests protect and the evidence of fault detection.
+Group parameterized cases by guarantee. Avoid repeating information, exhaustive lists of trivial exclusions, or
+arbitrary report limits.
 
-Rules:
+Status:
 
-* At most two breaks per behavior.
-* After the last revert, `git diff` must show **no production file changes**. If it does, stop and revert before anything else.
-* If a test still passes under its break, it is weak. Fix its assertion or delete it. Do not leave it.
-* Breaks are never committed and never left in the working tree.
+- **Added and verified:** new tests and relevant checks passed; selected fault-detection checks succeeded, if
+  applicable. State their scope.
+- **Added, partly verified:** tests added, but important verification is incomplete or failed for an unrelated reason.
+- **Found a bug:** a valid test demonstrates an existing production defect; production code remains unchanged.
+- **Not completed:** tests could not be added or validated sufficiently to establish a useful result.
+- **Nothing worth adding:** inspected behavior is already adequately protected or no meaningful test is warranted within
+  scope.
 
-## 6. Smell check
+### Report template
 
-Fix or delete any test that shows one of these:
-
-| Smell | Sign |
-|---|---|
-| Tautology | Expected value computed by the code under test |
-| Assertion-free | Runs code, asserts nothing, or only "does not throw" |
-| Implementation coupling | Breaks on a harmless refactor; verifies call order or call counts |
-| Over-mocking | The test mostly checks the mocks |
-| Giant arrange | More than about ten setup lines for one assertion |
-| Multiple behaviors | Several unrelated asserts, so a failure does not say which behavior broke |
-| Shared state | Passes alone, fails in a suite, or the reverse |
-| Time or randomness | Depends on the real clock, sleeps, or an unseeded random value |
-| Duplicate | Covers the same behavior as another test |
-| Vague name | Name does not say the behavior |
-
-## 7. Run
-
-1. Run the new tests. They must pass.
-2. Run them again in a different order if the framework supports it, to catch order dependence.
-3. Run the affected suite and the build or type-check.
-
-NEVER claim a check passed unless you ran it. If something cannot run here, say so and say what would run it.
-
-## 8. Report
-
-Short and scannable. Plain text. No emoji. No coverage percentage.
-
-Limits:
-
-* The whole report fits in about 20 lines, table included.
-* One line per field. The table has one row per test, or per group of table-driven cases.
-* Omit any block with nothing to say, except Status, Added, and Verified.
-
-Layout:
-
-* **Status line first.** One of: `Added and verified`, `Added, partly verified`, `Found a bug`, `Nothing worth adding`.
-* **Table of tests.** Each row names what the test catches and the break that proved it.
-* **Verified as a tagged list.** `[pass]`, `[fail]`, `[skip]`, so failures show at the left edge.
-* **Not tested** says what you left out and why, so a gap is a decision, not an oversight.
-
-Template:
-
-```text
+```markdown
 ## Tests: <target>
-Status: <Added and verified | Added, partly verified | Found a bug | Nothing worth adding>
 
-Added  <N> tests in `path/test` (<framework>)
-Run    <command>
+**Status: <status>**
+<N tests added in `path/test`; concise scope>
 
-| # | Test | Catches | Break tried | Result |
-|---|------|---------|-------------|--------|
-| 1 | `rejectsExpiredToken` | expired token accepted | removed expiry check (`path/file:31`) | failed as expected |
-| 2 | `returnsForbiddenForNonStaff` | missing authorization | skipped role check (`path/file:18`) | failed as expected |
+### Guarantees tested
 
-Found  <real bug in production code, `path/file:42`, and the failing test that shows it>
+| Test | Protects against | Fault detection |
+|---|---|---|
+| `rejectsExpiredToken` | Expired tokens accepted | Guard removed → failed as expected |
+| `preservesOwnership` | Ownership lost on reopen | Not run — reason |
 
-Not tested
-  <behavior>: <why: trivial, framework behavior, needs infrastructure>
+### Verification
 
-Verified
-  [pass] new tests pass, and fail under each break
-  [pass] affected suite: `<command>`
-  [skip] <check>: <why it could not run>
+| Check | Result |
+|---|---|
+| `<focused command>` | PASS — N/N |
+| `<affected suite command>` | FAIL — existing failure, details |
+| Mutation testing | PASS — selected faults detected; scope |
+| Production diff | Unchanged from initial state |
 
-Open  <questions for the author, or risks that remain>
+### Findings and limits
+
+- <Failing regression: trigger, location, and handoff to `patch-bug`>
+- <Important untested behavior or skipped check, and why>
 ```
 
-Example:
-
-```text
-## Tests: PunishmentRegistry.isActive
-Status: Added and verified
-
-Added  3 tests in `PunishmentRegistryTest.java` (JUnit 5)
-Run    ./gradlew test --tests PunishmentRegistryTest
-
-| # | Test | Catches | Break tried | Result |
-|---|------|---------|-------------|--------|
-| 1 | `expiredMuteIsInactive` | mute stays active after expiry | compared against ticks, not ms (`PunishmentRegistry.java:57`) | failed as expected |
-| 2 | `permanentMuteNeverExpires` | permanent mute expiring | treated `0` expiry as expired (`PunishmentRegistry.java:55`) | failed as expected |
-| 3 | `muteActiveUntilExpiryInstant` | off-by-one at the expiry instant | changed `<` to `<=` (`PunishmentRegistry.java:57`) | failed as expected |
-
-Not tested
-  `getReason`: returns a stored field, nothing to break
-
-Verified
-  [pass] new tests pass, and fail under each break
-  [pass] ./gradlew test
-  [skip] mutation tool: none configured
-```
-
-When nothing is worth adding:
-
-```text
-## Tests: SpawnMode
-Status: Nothing worth adding
-
-Not tested
-  `SpawnMode`: a closed enum with no logic, nothing a test would catch
-```
+Omit empty sections. For a small change, replace the guarantees table with a short paragraph. For no additions, state
+what was inspected and why further tests add little value. Include actual commands and relevant file locations. A
+skipped mutation check is not a failed test, but must not be presented as fault-detection evidence.

@@ -1,97 +1,180 @@
 ---
-
 name: bug-hunt
-description: Find latent defects by failure mode, prove each with a trigger and code trace, and rank by impact. Read-only; report concise, actionable findings.
+description: Proactively investigate latent software defects in a diff, module, or subsystem. Trace violated contracts, challenge hypotheses, reproduce failures when safe, and report actionable findings ranked by impact. Read-only.
 ---
 
 # Bug Hunt
 
-Find defects that exist but have not surfaced. **Hunt failures, not style.** `AGENTS.md` defines repository contracts; this skill investigates observable defects, not code-shape violations in isolation. Leave design and style reviews to `code-review`.
+Find realistic ways the system can fail before users encounter them. Hunt observable defects, not style violations,
+speculative risks, or opportunities to redesign working code.
 
-## Rules
+Use `code-review` for general review, `architecture-review` for structural decisions, and `patch-bug` to remediate
+established defects.
 
-1. **Evidence or silence.** Every finding has a concrete trigger, an end-to-end trace, and a wrong outcome. No speculative findings.
-2. **Disprove first.** Look for guards, type constraints, transactional guarantees, tests, and platform behavior that invalidate the hypothesis.
-3. **Class by class.** Sweep each selected area for failure modes, not just suspicious lines.
-4. **Bounded coverage.** Prioritize by impact and exposure; disclose unexamined areas.
-5. **Read-only.** Never modify, stage, or commit repository files. Reproductions belong outside the repository; do not run destructive tests against real data.
+## 1. Understand what must hold
 
-## 1. Scope and risk
+- Establish the target from the request and repository context. Read applicable `AGENTS.md`, requirements, relevant
+  code, tests, callers, configuration, and dependency versions.
+- Identify entry points, state transitions, trust boundaries, external dependencies, and consequential side effects.
+- Identify the contracts and invariants: what must be true before, during, and after an operation? What must remain true
+  when it fails or is repeated?
+- Prioritize by impact and exposure: authorization, persistent data, shared state, concurrent operations, external I/O,
+  and critical user journeys. Use recent changes and incident history as additional signals.
 
-- Use the named diff, module, or subsystem. If no target can be inferred, ask for one.
-- Read root and applicable local `AGENTS.md`, code, tests, callers, entry points, configuration, and installed dependency/platform versions. Verify version-specific guarantees rather than assuming them.
-- Map entry points (commands, events, routes, tasks, startup/shutdown) and consequential side effects.
-- Prioritize trust boundaries, persistence, permissions, shared state, concurrency, external I/O, and user-visible operations. Use churn as a secondary signal, not a substitute for risk.
-- Select the highest-risk 3–5 areas, or all areas if the target is small. Record what was not reached.
+Distinguish documented requirements from inferred expectations. If intended behavior is ambiguous and determines whether
+something is a defect, disclose the uncertainty rather than invent a contract.
 
-## 2. Defect-class sweep
+## 2. Challenge the system
 
-Check each applicable class in every selected area:
+Trace complete operations across module, process, and storage boundaries. For each consequential path, examine relevant
+failure modes:
 
-| Class          | Probe                                                                               |
-| -------------- | ----------------------------------------------------------------------------------- |
-| Input / limits | Invalid, empty, oversized, duplicate, overflow, off-by-one, units, encoding         |
-| Absence        | Missing keys, nulls, absent resources, misleading defaults                          |
-| State          | Illegal transitions, stale caches, double initialization, partial updates, aliasing |
-| Concurrency    | Check-then-act, lost writes, thread confinement, races, teardown callbacks          |
-| Time           | Timeouts, clocks, time zones, expiry, ordering                                      |
-| Resources      | Leaks, unbounded queues/caches, cleanup on error                                    |
-| Errors         | Swallowed failures, wrong error propagation, inconsistent state, unsafe retries     |
-| Security       | Authorization gaps, untrusted inputs, injection, secret leakage                     |
-| Logic          | Wrong operator/variable, inverted condition, unreachable or diverged branch         |
-| Platform       | API contract, lifecycle, version-specific behavior                                  |
-| Compatibility  | Existing data, serialization, migrations, consumers, configuration                  |
+| Failure mode            | What to investigate                                                                                              |
+|-------------------------|------------------------------------------------------------------------------------------------------------------|
+| Input and limits        | Missing, malformed, duplicate, empty, extreme values; overflow, units, encoding                                  |
+| State and data          | Invalid transitions, stale reads, conflicting writers, partial writes, migration and serialization compatibility |
+| Concurrency and time    | Races, lost updates, ordering, thread confinement, cancellation, expiry, clock assumptions                       |
+| External dependencies   | Timeout, partial success, unavailable services, duplicate delivery, retry and recovery behavior                  |
+| Resources and lifecycle | Leaks, unbounded growth, initialization, teardown, cleanup on failure                                            |
+| Trust and security      | Authentication, authorization, tenant isolation, injection, unsafe rendering, sensitive data exposure            |
+| Logic and contracts     | Incorrect conditions, missing cases, wrong values, violated platform or consumer guarantees                      |
 
-For every consequential dependency or side effect, test the mental model against **slow, unavailable, partial, repeated, out-of-order, and concurrent** execution. Then pre-mortem: identify the most plausible production incident and inspect that path explicitly.
+Use these as investigative lenses, not a completion checklist. Follow evidence wherever it leads within the authorized
+scope.
 
-## 3. Prove or drop
+Ask what happens if an operation runs twice, concurrently, out of order, or fails after its first side effect. For
+asynchronous workflows, trace the actual ordering and ownership of state. For transactional workflows, establish what is
+atomic and what is not.
 
-For each candidate:
-1. **Trigger:** Exact input, sequence, timing, or environment.
-2. **Trace:** Relevant code path, including caller and guard, to the incorrect outcome.
-3. **Countercheck:** Search for a constraint, transaction, lock, framework guarantee, or test that prevents it.
-4. **Reproduce if safe and cheap:** Use an isolated scratch reproduction; never imply it ran if it did not.
-5. **Confidence:** **Confirmed** = reproduced or traced end to end; **Likely** = strong trace with one explicit assumption; **Unverified** = requires missing evidence and belongs in Questions, not Findings.
+Inspect the most plausible production failure for the target explicitly. Do not equate unusual code with incorrect
+behavior.
 
-Drop subjective preferences, theoretical risks without a realistic trigger, duplicate root causes, and cases already prevented by the implementation. A missing test alone is not a bug.
+## 3. Establish evidence
 
-## 4. Rank
+For each candidate defect:
 
-Severity measures **impact**, likelihood measures **exposure**. Do not equate hypothetical worst-case impact with actual severity.
+1. State the expected behavior and its source: requirement, public contract, invariant, or applicable platform
+   guarantee.
+2. Identify a realistic trigger: input, state, sequence, timing, or configuration.
+3. Trace the trigger through callers, guards, dependencies, and side effects to the incorrect outcome. Identify the root
+   cause, not just the symptom.
+4. Try to invalidate the hypothesis. Search for upstream validation, constraints, locks, transactions, deduplication,
+   alternate paths, tests, or version-specific guarantees. Verify the actual environment rather than assuming framework
+   behavior.
+5. Reproduce when safe and proportionate. Prefer a focused existing test or minimal isolated reproduction. Check that
+   the observed failure matches the claimed cause.
 
-| Severity | Definition                                                                            |
-| -------- | ------------------------------------------------------------------------------------- |
-| Critical | Credible data loss/corruption, exploitable security failure, or widespread crash/hang |
-| High     | Incorrect behavior in a realistic consequential case                                  |
-| Medium   | Limited impact or unusual but plausible trigger                                       |
-| Low      | Small observable defect                                                               |
+Record the evidence as:
 
-Likelihood: **Likely** (ordinary use), **Possible** (specific realistic conditions), **Rare** (unusual conditions). Sort by severity, then likelihood. Merge shared causes.
+- **Reproduced:** observed in an executed test or isolated reproduction; report the command and result.
+- **Demonstrated:** a complete code trace establishes the failure under verified conditions; no executed reproduction
+  claimed.
+- **Unverified:** a material assumption or missing evidence prevents a conclusion; report separately only when
+  actionable.
 
-## 5. Report
+Do not promote a hypothesis to a finding simply because it sounds plausible. A passing test is not proof against a
+trigger it does not exercise. A missing test is not itself a defect. Merge symptoms that share one root cause.
 
-**Scan-first, not prose-first.** Plain text, no emoji, no score, no praise. Lead with status, then one table. Each finding gets **three compact lines** (Trigger, Impact, Fix); add Repro only if run. No investigation diary, large paragraphs, or duplicated descriptions. At most **8 findings**, highest risk first; note the number omitted. Keep file:line references precise. Coverage always appears. Questions only when they change interpretation or action.
+## 4. Rank and report
 
-```text
-## Bug hunt: <target>
-Status: <N bugs: 1 Critical · 2 High | No confirmed bugs>
+Rank established defects by severity, then exposure. Severity reflects credible consequences, not the most alarming
+imaginable outcome.
 
-| # | Severity | Chance | Where | Failure |
-|---|---|---|---|---|
-| 1 | High | Possible | `path:42` | Duplicate request writes two records |
+- **Critical:** credible severe data loss, exploitable security failure, or widespread service failure.
+- **High:** consequential incorrect behavior in a realistic scenario.
+- **Medium:** limited impact or a plausible edge-case failure.
+- **Low:** small observable defect.
 
-1. Duplicate request writes two records [Confirmed]
-   Trigger  Two requests with the same key arrive concurrently.
-   Impact   Both pass the existence check and persist a record.
-   Fix      Enforce uniqueness in storage; handle conflict.
-   Repro    <only if executed: command and observed result>
+Describe exposure as common, conditional, or rare, with the necessary conditions. Do not invent probabilities.
 
-Coverage
-  [hunted] <area>: input, state, concurrency
-  [skip]   <area>: <reason>
+### Report format
 
-Questions
-  ? <missing fact and its consequence> (default: <assumption>)
+Write a Markdown report optimized for triage. Lead with the outcome and severity counts, then show defects in priority
+order. Use headings, bold labels, inline code, and whitespace to separate findings. Do not wrap the entire report in a
+code block.
+
+- Give each defect a stable ID (`BUG-01`) and a title describing the observable failure, not the implementation smell.
+- Put severity, evidence status, exposure, and the primary `path:line` immediately below the title. Link to code when
+  supported by the environment.
+- State the impact first. Combine the trigger and causal trace into a short evidence paragraph with precise locations.
+  Keep the fix and regression scenario distinct.
+- For a long causal trace, use a short numbered sequence. Include a command and observed result only for an executed
+  reproduction.
+- Report each root cause once. Avoid a second findings table that repeats the same information. Do not cap or hide
+  material findings.
+- End with coverage, verification, limitations, and actionable unresolved hypotheses. Omit empty optional sections.
+  Never imply that unexamined code is clean.
+
+Use this structure (example values are illustrative, not findings):
+
+```markdown
+# Bug hunt: Ticket creation
+
+**2 defects established — 1 High · 1 Medium**
+
+Scope: `src/tickets/` and its persistence callers
+
+## Findings
+
+### BUG-01 · Duplicate requests create two tickets
+
+**High** · Demonstrated · Conditional exposure
+
+`src/tickets/create.ts:42–57`
+
+**Impact:** Duplicate tickets violate the one-ticket-per-key contract.
+
+**Evidence:** Two requests with the same key overlap. Both pass the
+existence check at `create.ts:42` before either inserts at `create.ts:57`.
+The storage schema has no uniqueness constraint on the key.
+
+**Fix:** Enforce uniqueness in storage and handle conflicts consistently.
+
+**Regression:** Submit concurrent requests with the same key; assert one
+persisted ticket and the expected response from each request.
+
+---
+
+### BUG-02 · <observable failure>
+
+**Medium** · Reproduced · Common exposure
+
+`<path:line>`
+
+**Impact:** <concrete consequence>
+
+**Evidence:** <trigger → causal trace → incorrect outcome>
+
+**Reproduction:** `<command>` — <observed result>
+
+**Fix:** <smallest credible remediation>
+
+**Regression:** <test that fails before and passes after the fix>
+
+## Coverage and verification
+
+| Area | Scenarios examined | Verification |
+|---|---|---|
+| Ticket creation | Duplicate requests, concurrent writes | Static trace |
+| Ticket closure | State transitions, repeated requests | Focused tests executed |
+
+**Limitations:** <unexamined paths, unavailable evidence, checks not run>
+
+## Open questions
+
+- <unverified hypothesis, missing evidence, and how to resolve it>
 ```
 
-If no findings, omit the table and finding details; keep **Status** and **Coverage**. Distinguish `[skip]` (not examined) from a class checked without findings. Never claim an area clean if it was not examined. When asked to fix, hand off confirmed defects to `patch-bug`; do not edit as part of this skill.
+The summary counts must match the findings actually reported. For no established defects, use **No defects established
+in the reviewed scope**, omit Findings, and retain Coverage and verification. Include material limitations even when no
+defects are found. A clean investigation does not prove absence of bugs.
+
+## Safety and handoff
+
+Read-only with respect to the repository: do not modify, stage, commit, or push files. Run only non-destructive checks
+that respect this boundary. Use isolated scratch environments and synthetic data for reproductions; avoid production
+systems, credentials, real user data, and destructive operations. Do not claim execution or verification that did not
+occur.
+
+When asked to fix a defect, hand its trigger, root cause, evidence, and regression scenario to `patch-bug`. Do not
+implement fixes as part of this skill.
