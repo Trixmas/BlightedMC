@@ -3,7 +3,7 @@ version: '${version}'
 authors: [ MrInspection ]
 
 main: fr.moussax.blightedMod.BlightedMod
-api-version: '26.3'
+api-version: '26.4'
 load: STARTUP
 
 commands:
