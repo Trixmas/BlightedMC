@@ -1,19 +1,17 @@
 package fr.moussax.blightedSMP.engine.items.lore;
 
 import fr.moussax.blightedSMP.engine.items.BlightedItem;
-import fr.moussax.blightedSMP.engine.items.ItemRarity;
-import fr.moussax.blightedSMP.engine.items.ItemType;
-import fr.moussax.blightedSMP.engine.items.abilities.FullSetBonus;
 import fr.moussax.blightedSMP.engine.items.abilities.ItemAbility;
+import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Renders standardized, canonical BlightedMC item lore.
+ * Renders canonical item lore, combining abilities, full-set bonuses,
+ * custom lore, and the rarity and type footer.
  *
- * <p>Formats descriptions, custom stat blocks, ability triggers and resource costs,
- * set bonuses, and the canonical rarity and item-type footer.</p>
+ * @see BlightedItem#toItemStack()
  */
 public final class ItemLoreRenderer {
 
@@ -21,61 +19,75 @@ public final class ItemLoreRenderer {
     }
 
     /**
-     * Renders complete lore lines for a custom item.
+     * Renders the item's lore without modifying its definition or underlying stack.
      *
-     * @param item item definition to render lore for
-     * @return ordered list of formatted lore lines
+     * <p>Sections appear in order: visible abilities, full-set bonus, custom lore,
+     * and rarity footer. The footer is always included.</p>
+     *
+     * @param item the item definition to render
+     * @return a new, mutable list of formatted lore lines
      */
-    public static List<String> render(BlightedItem item) {
-        List<String> lore = new ArrayList<>();
+    public static List<String> render(@NonNull BlightedItem item) {
+        var lore = new ArrayList<String>();
 
-        // 1. Description lines
-        List<String> description = item.getDescription();
-        if (!description.isEmpty()) {
-            lore.add("");
-            for (String line : description) {
-                lore.add(line.isEmpty() ? "" : "§7 " + line);
-            }
+        for (var ability : item.getAbilities()) {
+            appendAbility(lore, ability);
         }
 
-        // 2. Abilities
-        for (ItemAbility<?> ability : item.getAbilities()) {
-            if (!ability.hasLore()) {
-                continue;
-            }
-
-            lore.add("");
-            lore.add("§3 Ability: " + ability.getName() + "  " + ability.getTrigger().getDisplayName());
-
-            for (String line : ability.getDescription()) {
-                lore.add(line.isEmpty() ? "" : "§7 " + line);
-            }
-
-            int mana = ability.getManaCost();
-            int cooldown = ability.getCooldownSeconds();
-
-            if (mana > 0) {
-                lore.add("§8 Mana Cost: §3" + mana);
-            }
-            if (cooldown > 0) {
-                lore.add("§8 Cooldown: §a" + cooldown + "s");
-            }
-        }
-
-        // 3. Set Bonus / Piece Bonus
-        FullSetBonus setBonus = item.getFullSetBonus();
+        var setBonus = item.getFullSetBonus();
         if (setBonus != null) {
-            List<String> bonusLore = setBonus.getBonusLore();
-            lore.addAll(bonusLore);
+            lore.addAll(setBonus.getBonusLore());
         }
 
-        // 4. Custom lore lines appended directly
-        List<String> customLore = item.getCustomLoreLines();
+        var customLore = item.getCustomLoreLines();
         if (!customLore.isEmpty()) {
             lore.addAll(customLore);
         }
 
-        // 5. Canonical Rarity & Type Footer
+        appendRarityFooter(lore, item);
+        return lore;
+    }
+
+    /**
+     * Appends an ability's name, trigger, description, and applicable costs.
+     *
+     * <p>Abilities without lore are skipped. Mana cost and cooldown are
+     * displayed only when positive.</p>
+     *
+     * @param lore    the destination lore
+     * @param ability the ability to render
+     */
+    private static void appendAbility(List<String> lore, ItemAbility<?> ability) {
+        if (!ability.hasLore()) return;
+
+        lore.add("");
+        lore.add("§3 Ability: " + ability.getName() + "  " + ability.getTrigger().getDisplayName());
+
+        for (var line : ability.getDescription()) {
+            lore.add(line.isEmpty() ? "" : "§7 " + line);
+        }
+
+        var manaCost = ability.getManaCost();
+        if (manaCost > 0) {
+            lore.add("§8 Mana Cost: §3" + manaCost);
+        }
+
+        var cooldownSeconds = ability.getCooldownSeconds();
+        if (cooldownSeconds > 0) {
+            lore.add("§8 Cooldown: §a" + cooldownSeconds + "s");
+        }
+    }
+
+    /**
+     * Appends the rarity and optional item type, adjusting trailing empty
+     * lines according to the item's footer spacing preference.
+     *
+     * @param lore the destination lore
+     * @param item the item definition
+     * @see BlightedItem#spacedRarity()
+     * @see BlightedItem#flushRarity()
+     */
+    private static void appendRarityFooter(List<String> lore, BlightedItem item) {
         if (!lore.isEmpty()) {
             if (item.isSpacedRarity()) {
                 if (!lore.getLast().isEmpty()) {
@@ -88,12 +100,9 @@ public final class ItemLoreRenderer {
             }
         }
 
-        ItemRarity rarity = item.getItemRarity();
-        ItemType type = item.getItemType();
-        String typeSuffix = (type != null && type.getDisplayName() != null) ? " " + type.getDisplayName() : "";
-
+        var rarity = item.getItemRarity();
+        var type = item.getItemType();
+        var typeSuffix = type.getDisplayName() != null ? " " + type.getDisplayName() : "";
         lore.add(rarity.getName() + typeSuffix);
-
-        return lore;
     }
 }
