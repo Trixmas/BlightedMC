@@ -20,7 +20,7 @@
     <properties>
         <java.version>26</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <spigot.version>26.4-R0.1-SNAPSHOT</spigot.version>
+        <spigot.version>26.4.1-R0.1-SNAPSHOT</spigot.version>
         <lombok.version>1.18.48</lombok.version>
         <sqlite-jdbc.version>3.45.3.0</sqlite-jdbc.version>
         <junit.version>5.10.2</junit.version>
