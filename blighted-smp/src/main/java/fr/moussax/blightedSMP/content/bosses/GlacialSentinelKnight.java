@@ -61,13 +61,13 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static final Color CRISP_WHITE = Color.fromRGB(245, 252, 255);
 
     private static final Particle.DustOptions WHITE_DUST =
-            new Particle.DustOptions(CRISP_WHITE, 0.95f);
+            new Particle.DustOptions(CRISP_WHITE, 1.25f);
     private static final Particle.DustOptions SLATE_DUST =
-            new Particle.DustOptions(DEEP_SLATE, 1.2f);
+            new Particle.DustOptions(DEEP_SLATE, 1.35f);
     private static final Particle.DustTransition SLATE_BLUE_DUST =
-            new Particle.DustTransition(DEEP_SLATE, GLACIER_BLUE, 1.0f);
+            new Particle.DustTransition(DEEP_SLATE, GLACIER_BLUE, 1.45f);
     private static final Particle.DustTransition CYAN_WHITE_DUST =
-            new Particle.DustTransition(PALE_CYAN, CRISP_WHITE, 0.95f);
+            new Particle.DustTransition(PALE_CYAN, CRISP_WHITE, 1.25f);
     private static final Particle.DustTransition TELEGRAPH_DUST =
             new Particle.DustTransition(GLACIER_BLUE, CRISP_WHITE, 0.9f);
 
@@ -75,7 +75,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static final BlockData BLUE_ICE_DATA = Material.BLUE_ICE.createBlockData();
     private static final BlockData FROST_LAYER_DATA = Material.SNOW.createBlockData();
     private static final ItemStack BLADE_ITEM = new ItemBuilder(Material.IRON_SWORD).glow().toItemStack();
-    private static final double[] BLADE_RIBBON_FRACTIONS = {0.55, 0.78, 1.0};
+    private static final double[] BLADE_RIBBON_FRACTIONS = {0.40, 0.60, 0.80, 1.0};
 
     private static final double BOSS_SCALE = 1.95;
     private static final double BOSS_HEIGHT = 1.95 * BOSS_SCALE;
@@ -225,7 +225,6 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private final CinematicBlockChanges transitionBlockChanges = new CinematicBlockChanges();
 
     private int currentPhase = 1;
-    private int auraPulseCounter = 0;
     private boolean transitionInProgress = false;
     private boolean staggered = false;
     private Runnable pendingCatchRemoval;
@@ -335,22 +334,23 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         registerPhase(0.33, () -> {
             setMainHandEquipped(true);
             addPhaseAbility(8L, DECISION_TICK_INTERVAL_TICKS, this::tickCombatBehavior);
-            addPhaseAbility(4L, 4L, this::emitPresenceAura);
+            addPhaseAbility(3L, 3L, this::emitPresenceAura);
         });
     }
 
     private void emitPresenceAura() {
         if (!isAlive()) return;
-        auraPulseCounter++;
         var world = entity.getWorld();
         var feet = entity.getLocation().add(0, 0.2, 0);
         var torso = entity.getLocation().add(0, BOSS_HEIGHT * 0.52, 0);
+        world.spawnParticle(Particle.DUST, torso, currentPhase == 1 ? 2 : 3, 0.45, 0.75, 0.45, 0, SLATE_DUST);
         world.spawnParticle(Particle.WHITE_ASH, torso, currentPhase == 1 ? 1 : 2, 0.45, 0.65, 0.45, 0.01);
         if (currentPhase >= 2) {
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 2, 0.55, 0.75, 0.55, 0, CYAN_WHITE_DUST);
             world.spawnParticle(Particle.SNOWFLAKE, feet, 2, 0.5, 0.08, 0.5, 0.01);
         }
-        if (currentPhase == 3 && auraPulseCounter % 2 == 0) {
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 1, 0.4, 0.55, 0.4, 0, CYAN_WHITE_DUST);
+        if (currentPhase == 3) {
+            world.spawnParticle(Particle.END_ROD, torso, 1, 0.5, 0.85, 0.5, 0.015);
         }
     }
 
@@ -416,7 +416,9 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             }
             nearest.damage(MELEE_DAMAGE, entity);
             applyFrost(nearest, 65, 0, 90);
-            world.spawnParticle(Particle.SNOWFLAKE, nearest.getLocation().add(0, 1.0, 0), 4, 0.25, 0.25, 0.25, 0.03);
+            var torso = nearest.getLocation().add(0, 1.0, 0);
+            world.spawnParticle(Particle.SNOWFLAKE, torso, 4, 0.25, 0.25, 0.25, 0.03);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 5, 0.25, 0.25, 0.25, 0, CYAN_WHITE_DUST);
             nextMeleeTick = currentTick + (currentPhase >= 3 ? 16 : 20);
         }
     }
@@ -620,6 +622,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     if (tick == 1) {
                         world.playSound(entity.getLocation(), Sound.BLOCK_ANVIL_PLACE, 0.55f, 0.52f);
                         world.playSound(entity.getLocation(), Sound.ITEM_ARMOR_EQUIP_NETHERITE, 1.0f, 0.65f);
+                    }
+                    if (tick == 1 || tick == 5 || tick == 9) {
                         emitGroundVaporRing(entity.getLocation(), 2.8, 10);
                     }
                     if (tick == SLAM_WINDUP_TICKS) {
@@ -655,8 +659,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         world.playSound(startLocation, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.4f, 0.45f);
                         world.spawnParticle(Particle.GUST, startLocation.clone().add(0, 0.9, 0), 1, 0, 0, 0, 0);
                     }
+                    var trail = point.clone().add(0, 0.8, 0);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, trail, 2, 0.25, 0.2, 0.25, 0, SLATE_BLUE_DUST);
+                    world.spawnParticle(Particle.SNOWFLAKE, trail, 3, 0.25, 0.2, 0.25, 0.02);
                     if ((tick - SLAM_WINDUP_TICKS) % 2 == 0) {
-                        world.spawnParticle(Particle.SNOWFLAKE, point.clone().add(0, 0.8, 0), 2, 0.25, 0.2, 0.25, 0.02);
                         drawHorizontalRing(lockedLanding, SLAM_RING_RADIUS, TELEGRAPH_DUST, true);
                     }
                     return;
@@ -682,10 +688,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     prevDropGrip = grip;
                     prevDropPitch = bladePitch;
 
-                    if (hangTick == 2) {
+                    if (hangTick % 2 == 0) {
                         var tip = grip.clone().add(bladeDirectionFromRotation(rot).multiply(BLADE_REACH_FROM_GRIP));
-                        world.playSound(tip, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.35f);
-                        world.spawnParticle(Particle.END_ROD, tip, 3, 0.06, 0.06, 0.06, 0.02);
+                        if (hangTick == 2) world.playSound(tip, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.0f, 1.35f);
+                        world.spawnParticle(Particle.END_ROD, tip, 2, 0.06, 0.06, 0.06, 0.02);
                     }
                     if (hangTick % 2 == 1) {
                         drawHorizontalRing(lockedLanding, SLAM_RING_RADIUS, WHITE_DUST, true);
@@ -748,8 +754,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     var floorData = world.getBlockAt(plantedSpot.clone().subtract(0, 0.3, 0)).getBlockData();
                     spawnDirectionalDebris(plantedSpot.clone().add(0, 0.15, 0), new Vector(0, 1, 0),
                             floorData.getMaterial().isSolid() ? floorData : BLUE_ICE_DATA, 14);
-                    world.spawnParticle(Particle.FLASH, plantedSpot.clone().add(0, 0.8, 0), 1, 0, 0, 0, 0, CRISP_WHITE);
-                    world.spawnParticle(Particle.END_ROD, plantedSpot.clone().add(0, 0.55, 0), 4, 0.25, 0.35, 0.25, 0.1);
+                    world.spawnParticle(Particle.FLASH, plantedSpot.clone().add(0, 0.8, 0), 2, 0, 0, 0, 0, CRISP_WHITE);
+                    world.spawnParticle(Particle.END_ROD, plantedSpot.clone().add(0, 0.55, 0), 8, 0.25, 0.35, 0.25, 0.1);
                     spawnExpandingShockwave(lockedLanding, SLAM_RING_RADIUS, 5);
 
                     for (var player : getCombatantsInRange(lockedLanding, SLAM_RING_RADIUS)) {
@@ -859,6 +865,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     return;
                 }
                 var spot = findSurfaceLocation(origin.clone().add(direction.clone().multiply(distance)), 3.0);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, spot, 3, 0.18, 0.12, 0.18, 0, SLATE_BLUE_DUST);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, spot, 2, 0.12, 0.18, 0.12, 0, CYAN_WHITE_DUST);
                 spawnDirectionalDebris(spot.clone().add(0, 0.25, 0), new Vector(0, 1, 0), BLUE_ICE_DATA, 6);
                 world.spawnParticle(Particle.SNOWFLAKE, spot.clone().add(0, 0.55, 0), 3, 0.16, 0.28, 0.16, 0.02);
                 world.spawnParticle(Particle.END_ROD, spot.clone().add(0, 0.8, 0), 1, 0.06, 0.2, 0.06, 0.02);
@@ -929,6 +937,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                             GRIP_OFFSET_FACTOR), 1);
                     if (tick == CLEAVE_COIL_TICKS - 3) {
                         world.playSound(grip, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.1f, 1.2f);
+                    }
+                    if (tick == CLEAVE_COIL_TICKS - 6 || tick == CLEAVE_COIL_TICKS - 3) {
                         drawBladeCleaveArc(entity.getLocation(), yawDegrees, 4.6, TELEGRAPH_DUST);
                     }
                     if (tick == CLEAVE_COIL_TICKS) {
@@ -1040,19 +1050,21 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
                 center.add(direction.clone().multiply(travel));
                 center.setY(surfaceY(world, center.getX(), center.getZ(), center.getY()));
-                for (var step = -5; step <= 5; step++) {
-                    var offset = step / 5.0;
+                for (var step = -8; step <= 8; step++) {
+                    var offset = step / 8.0;
                     var curveBack = offset * offset * 1.1;
                     var leading = center.clone()
                             .add(lateral.clone().multiply(offset * CLEAVE_WAVE_HALF_WIDTH))
                             .subtract(direction.clone().multiply(curveBack))
-                            .add(0, 0.55 + (1.0 - Math.abs(offset)) * 0.2, 0);
-                    world.spawnParticle(Particle.DUST, leading, 1, 0.02, 0.08, 0.02, 0, WHITE_DUST);
+                            .add(0, 0.85, 0);
+                    var trailing = leading.clone().subtract(direction.clone().multiply(0.35)).add(0, -0.5, 0);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, trailing, 1, 0.03, 0.1, 0.03, 0, SLATE_BLUE_DUST);
                     if (step % 2 == 0) {
-                        var trailing = leading.clone().subtract(direction.clone().multiply(0.35)).add(0, 0.12, 0);
-                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, trailing, 1, 0.03, 0.1, 0.03, 0, CYAN_WHITE_DUST);
+                        world.spawnParticle(Particle.DUST, leading, 1, 0.02, 0.08, 0.02, 0, WHITE_DUST);
+                    } else {
+                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, leading, 1, 0.02, 0.08, 0.02, 0, CYAN_WHITE_DUST);
                     }
-                    if (Math.abs(step) >= 4) {
+                    if (Math.abs(step) >= 7) {
                         world.spawnParticle(Particle.SNOWFLAKE, leading, 1, 0.08, 0.08, 0.08, 0.01);
                     }
                 }
@@ -1079,7 +1091,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 }
 
                 if (age >= CLEAVE_WAVE_TICKS) {
-                    world.spawnParticle(Particle.SNOWFLAKE, center.clone().add(0, 0.6, 0), 10, 1.4, 0.25, 1.4, 0.04);
+                    var burst = center.clone().add(0, 0.6, 0);
+                    world.spawnParticle(Particle.SNOWFLAKE, burst, 10, 1.4, 0.25, 1.4, 0.04);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, burst, 12, 1.4, 0.25, 1.4, 0, SLATE_BLUE_DUST);
+                    world.spawnParticle(Particle.WHITE_ASH, burst, 10, 1.4, 0.25, 1.4, 0.02);
                     activeTasks.remove(this);
                     cancel();
                 }
@@ -1144,7 +1159,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                             (float) interpolate(HAND_BLADE_SCALE, GREATSWORD_SCALE, blend),
                             buildBladeRotation(yawRadians, yawOffset, pitch),
                             GRIP_OFFSET_FACTOR), 1);
-                    if (tick == BREAKER_SWEEP_WINDUP_TICKS - 3) {
+                    if (tick == BREAKER_SWEEP_WINDUP_TICKS - 5 || tick == BREAKER_SWEEP_WINDUP_TICKS - 2) {
                         drawBladeCleaveArc(entity.getLocation(), yawDegrees, 4.6, TELEGRAPH_DUST);
                     }
                     if (tick == BREAKER_SWEEP_WINDUP_TICKS) {
@@ -1265,6 +1280,11 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
                 if (tick <= stuckEnd) {
                     var stuckTick = tick - slamEnd;
+                    if (stuckTick % 3 == 0) {
+                        var frost = plantedLocation.clone().add(0, 0.9, 0);
+                        world.spawnParticle(Particle.SNOWFLAKE, frost, 2, 0.2, 0.35, 0.2, 0.02);
+                        world.spawnParticle(Particle.WHITE_ASH, frost, 2, 0.2, 0.35, 0.2, 0.01);
+                    }
                     var shakeDecay = Math.max(0.0, 1.0 - stuckTick / 7.0);
                     applyTransform(blade, embeddedVertical(GREATSWORD_SCALE, yawRadians, (float) Math.toRadians(-8.0),
                             (float) (Math.sin(stuckTick * 2.4) * 0.07 * shakeDecay)), 1);
@@ -1338,6 +1358,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     var angle = angleFactor * (BREAKER_CONE_HALF_ANGLE * 0.72);
                     var rotated = rotateHorizontal(direction, angle);
                     var spot = findSurfaceLocation(origin.clone().add(rotated.multiply(distance)), 3.0);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, spot, 3, 0.2, 0.15, 0.2, 0, SLATE_BLUE_DUST);
+                    world.spawnParticle(Particle.DUST, spot, 2, 0.15, 0.2, 0.15, 0, WHITE_DUST);
                     spawnDirectionalDebris(spot.clone().add(0, 0.25, 0), new Vector(0, 1, 0), PACKED_ICE_DATA, 6);
                     world.spawnParticle(Particle.SNOWFLAKE, spot.clone().add(0, 0.65, 0), 3, 0.18, 0.35, 0.18, 0.02);
                     world.spawnParticle(Particle.END_ROD, spot.clone().add(0, 0.95, 0), 1, 0.06, 0.25, 0.06, 0.02);
@@ -1406,8 +1428,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     pos.setPitch(0f);
                     var pitch = (float) interpolate(handBladePitch(), Math.toRadians(90.0), progress);
                     blade.teleport(pos);
-                    applyTransform(blade, forwardHeldBlade(
-                            (float) interpolate(HAND_BLADE_SCALE, GREATSWORD_SCALE, progress), yawRadians, pitch), 1);
+                    var pose = forwardHeldBlade(
+                            (float) interpolate(HAND_BLADE_SCALE, GREATSWORD_SCALE, progress), yawRadians, pitch);
+                    applyTransform(blade, pose, 1);
+                    emitPlantTip(pos, pose);
                     return;
                 }
 
@@ -1427,13 +1451,16 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         pos.setPitch(0f);
                         blade.teleport(pos);
                         var pitch = QUARTER_TURN_RADIANS + PLOW_EMBED_TILT * (float) eased;
-                        applyTransform(blade, forwardHeldBlade(GREATSWORD_SCALE, yawRadians, pitch), 1);
+                        var pose = forwardHeldBlade(GREATSWORD_SCALE, yawRadians, pitch);
+                        applyTransform(blade, pose, 1);
+                        emitPlantTip(pos, pose);
                     } else {
                         lastPlowCenter = plantSpot.clone();
                         lastPlowCenter.setYaw(0f);
                         lastPlowCenter.setPitch(0f);
                         blade.teleport(lastPlowCenter);
                         applyTransform(blade, planted, 1);
+                        emitPlantTip(lastPlowCenter, planted);
                         spawnDirectionalDebris(plantSpot.clone().add(0, 0.15, 0), new Vector(0, 1, 0), BLUE_ICE_DATA, 12);
                         world.playSound(plantSpot, Sound.BLOCK_ANVIL_LAND, 0.9f, 0.48f);
                         emitGroundVaporRing(plantSpot, 2.2, 8);
@@ -1463,6 +1490,11 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     // Keep the grip within reach while the tip trails through the ice.
                     applyTransform(blade, embeddedVertical(GREATSWORD_SCALE, yawRadians, PLOW_EMBED_TILT, rattle), 1);
 
+                    if (moved) {
+                        var scar = plowCenter.clone().add(0, 0.15, 0);
+                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, scar, 3, 0.22, 0.08, 0.22, 0, SLATE_BLUE_DUST);
+                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, scar, 2, 0.15, 0.08, 0.15, 0, CYAN_WHITE_DUST);
+                    }
                     if (moved && tick % 2 == 0) {
                         var backSpray = plowDirection.clone().multiply(-1.0).add(new Vector(0, 0.55, 0));
                         spawnDirectionalDebris(plowCenter.clone().add(0, 0.25, 0), backSpray, BLUE_ICE_DATA, 3);
@@ -1496,14 +1528,16 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         applyTransform(blade, embeddedVertical(GREATSWORD_SCALE, yawRadians, 0f, 0f), 1);
                     }
                     var progress = crackTick / (double) EXECUTION_FREEZE_CRACK_TICKS;
+                    var grip = detonateCenter.clone().add(0, HAND_TO_EMBED_HEIGHT_FACTOR * GREATSWORD_SCALE, 0);
+                    var pullRadius = Math.max(0.1, 5.6 * (1.0 - progress));
+                    emitInwardFrostPull(grip, pullRadius, 4);
                     if (crackTick % 2 == 0) {
                         drawHorizontalRing(detonateCenter, EXECUTION_BLAST_RADIUS,
                                 crackTick > EXECUTION_FREEZE_CRACK_TICKS - 6 ? WHITE_DUST : TELEGRAPH_DUST, true);
+                        drawHorizontalRing(detonateCenter, pullRadius, SLATE_BLUE_DUST, true);
                     }
                     if (crackTick == 4 || crackTick == 11 || crackTick == 17) {
                         world.playSound(detonateCenter, Sound.BLOCK_GLASS_HIT, 1.1f, 0.75f + (float) (progress * 0.65));
-                        var grip = detonateCenter.clone().add(0, HAND_TO_EMBED_HEIGHT_FACTOR * GREATSWORD_SCALE, 0);
-                        emitInwardFrostPull(grip, 3.6 + 2.0 * (1.0 - progress), 8);
                         world.spawnParticle(Particle.SNOWFLAKE, grip, 3, 0.12, 0.12, 0.12, 0.02);
                     }
                     return;
@@ -1513,10 +1547,11 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     world.playSound(detonateCenter, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.2f, 0.58f);
                     world.playSound(detonateCenter, Sound.ENTITY_IRON_GOLEM_HURT, 1.65f, 0.42f);
                     world.playSound(detonateCenter, Sound.BLOCK_GLASS_BREAK, 1.25f, 0.6f);
-                    world.spawnParticle(Particle.FLASH, detonateCenter.clone().add(0, 1.1, 0), 1, 0, 0, 0, 0, CRISP_WHITE);
-                    world.spawnParticle(Particle.END_ROD, detonateCenter.clone().add(0, 0.9, 0), 6, 0.4, 0.45, 0.4, 0.14);
+                    world.spawnParticle(Particle.FLASH, detonateCenter.clone().add(0, 1.1, 0), 2, 0, 0, 0, 0, CRISP_WHITE);
+                    world.spawnParticle(Particle.END_ROD, detonateCenter.clone().add(0, 0.9, 0), 12, 0.4, 0.45, 0.4, 0.14);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, detonateCenter, 24, 0.9, 0.6, 0.9, 0, SLATE_BLUE_DUST);
                     spawnDirectionalDebris(detonateCenter.clone().add(0, 0.4, 0), new Vector(0, 1, 0), BLUE_ICE_DATA, 16);
-                    spawnExpandingShockwave(detonateCenter, EXECUTION_BLAST_RADIUS, 5);
+                    spawnExpandingShockwave(detonateCenter, EXECUTION_BLAST_RADIUS, 7);
 
                     for (var player : getCombatantsInRange(detonateCenter, EXECUTION_BLAST_RADIUS)) {
                         var wasFrosted = isFrosted(player);
@@ -1529,7 +1564,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                             player.damage(EXECUTION_BLAST_BASE_DAMAGE + EXECUTION_SHATTER_BONUS_DAMAGE, entity);
                             var torso = player.getLocation().add(0, 1.0, 0);
                             player.getWorld().playSound(torso, Sound.BLOCK_GLASS_BREAK, 1.15f, 1.15f);
-                            spawnDirectionalDebris(torso, new Vector(0, 1, 0), BLUE_ICE_DATA, 10);
+                            emitShatterBurst(torso);
                         } else {
                             player.damage(EXECUTION_BLAST_BASE_DAMAGE, entity);
                         }
@@ -1747,7 +1782,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         }
                     }
 
-                    if (ticks % 4 == 0) {
+                    if (ticks % 2 == 0) {
                         drawHorizontalRing(plantLocation, blastRadius, chargeProgress <= 0.60 ? TELEGRAPH_DUST : WHITE_DUST, true);
                     }
                     return;
@@ -1771,12 +1806,17 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     shownFrost = 0;
                     transitionBlade.setGlowing(false);
                     var blastCenter = plantLocation.clone().add(0, 1.1, 0);
-                    world.spawnParticle(Particle.FLASH, blastCenter, 1, 0, 0, 0, 0, glowColor);
+                    world.spawnParticle(Particle.FLASH, blastCenter, 2, 0, 0, 0, 0, glowColor);
+                    for (var height = 0.5; height <= 6.5; height += 0.5) {
+                        var pillar = plantLocation.clone().add(0, height, 0);
+                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, pillar, 2, 0.18, 0.15, 0.18, 0, CYAN_WHITE_DUST);
+                        world.spawnParticle(Particle.END_ROD, pillar, 1, 0.1, 0.1, 0.1, 0.02);
+                    }
                     spawnDirectionalDebris(blastCenter, new Vector(0, 1, 0), BLUE_ICE_DATA, isEnrage ? 18 : 12);
                     world.playSound(blastCenter, Sound.ENTITY_IRON_GOLEM_HURT, 1.45f, 0.44f);
                     world.playSound(blastCenter, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.2f, isEnrage ? 0.62f : 0.72f);
                     world.playSound(blastCenter, Sound.BLOCK_GLASS_BREAK, 1.0f, 0.62f);
-                    spawnExpandingShockwave(plantLocation, blastRadius, 5);
+                    spawnExpandingShockwave(plantLocation, blastRadius, isEnrage ? 8 : 7);
                     for (var player : getCombatantsInRange(plantLocation, blastRadius)) {
                         player.damage(TRANSITION_BLAST_DAMAGE, entity);
                         applyFrost(player, 80, 1, 140);
@@ -1882,8 +1922,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
         if (transitionInProgress) {
             event.setCancelled(true);
-            entity.getWorld().spawnParticle(Particle.SNOWFLAKE, entity.getLocation().add(0, BOSS_HEIGHT * 0.55, 0),
-                    3, 0.3, 0.35, 0.3, 0.02);
+            var center = entity.getLocation().add(0, BOSS_HEIGHT * 0.55, 0);
+            var world = entity.getWorld();
+            world.spawnParticle(Particle.SNOWFLAKE, center, 5, 0.3, 0.35, 0.3, 0.02);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 5, 0.3, 0.35, 0.3, 0, SLATE_BLUE_DUST);
             return;
         }
 
@@ -1907,7 +1949,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 } else if (currentTick <= parryActiveUntilTick) {
                     event.setDamage(event.getDamage() * PARRY_DAMAGE_MULTIPLIER);
                     world.playSound(center, Sound.BLOCK_ANVIL_LAND, 0.35f, 1.8f);
-                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 4, 0.3, 0.3, 0.3, 0, CYAN_WHITE_DUST);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 6, 0.3, 0.3, 0.3, 0, CYAN_WHITE_DUST);
                 } else if (!isPerformingAbility()) {
                     recentMeleeHitTicks.addLast(currentTick);
                     pruneMemoryQueues(currentTick);
@@ -1921,7 +1963,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         spawnParryRing(PARRY_GUARD_TICKS);
                         world.playSound(center, Sound.ITEM_SHIELD_BLOCK, 1.25f, 0.68f);
                         world.playSound(center, Sound.BLOCK_ANVIL_PLACE, 0.45f, 1.1f);
-                        world.spawnParticle(Particle.DUST, center, 4, 0.3, 0.3, 0.3, 0, SLATE_DUST);
+                        world.spawnParticle(Particle.DUST, center, 6, 0.3, 0.3, 0.3, 0, SLATE_DUST);
                         var origin = entity.getLocation();
                         for (var nearby : getCombatantsInRange(PARRY_SHOVE_RADIUS)) {
                             var away = horizontalDirectionTo(origin, nearby.getLocation());
@@ -1974,7 +2016,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             world.playSound(location, Sound.ENTITY_IRON_GOLEM_HURT, 1.45f, 0.4f);
             world.playSound(location, Sound.ENTITY_WARDEN_DEATH, 1.0f, 0.65f);
             world.playSound(location, Sound.BLOCK_GLASS_BREAK, 0.9f, 0.58f);
-            world.spawnParticle(Particle.FLASH, location.clone().add(0, 1.8, 0), 1, 0, 0, 0, 0, CRISP_WHITE);
+            world.spawnParticle(Particle.FLASH, location.clone().add(0, 1.8, 0), 2, 0, 0, 0, 0, CRISP_WHITE);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, location.clone().add(0, 1.6, 0), 30, 0.9, 1.1, 0.9, 0, SLATE_BLUE_DUST);
             spawnDirectionalDebris(location.clone().add(0, 1.2, 0), new Vector(0, 1, 0), BLUE_ICE_DATA, 22);
             world.spawnParticle(Particle.SNOWFLAKE, location.clone().add(0, 1.1, 0), 18, 0.9, 0.7, 0.9, 0.05);
             world.spawnParticle(Particle.WHITE_ASH, location.clone().add(0, 1.0, 0), 12, 0.8, 0.6, 0.8, 0.02);
@@ -2009,7 +2052,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             var torso = target.getLocation().add(0, 1.0, 0);
             target.getWorld().playSound(torso, Sound.BLOCK_GLASS_BREAK, 0.95f, 1.25f);
             target.getWorld().playSound(torso, Sound.ENTITY_PLAYER_ATTACK_STRONG, 0.78f, 1.15f);
-            spawnDirectionalDebris(torso, new Vector(0, 1, 0), BLUE_ICE_DATA, 10);
+            emitShatterBurst(torso);
             return;
         }
         target.setNoDamageTicks(0);
@@ -2029,6 +2072,23 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         }
     }
 
+    private void emitShatterBurst(Location torso) {
+        var world = torso.getWorld();
+        if (world == null) return;
+        world.spawnParticle(Particle.FLASH, torso, 1, 0, 0, 0, 0, CRISP_WHITE);
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 8, 0.3, 0.4, 0.3, 0, CYAN_WHITE_DUST);
+        spawnDirectionalDebris(torso, new Vector(0, 1, 0), BLUE_ICE_DATA, 10);
+    }
+
+    private void emitPlantTip(Location origin, Transformation pose) {
+        var world = origin.getWorld();
+        if (world == null) return;
+        var offset = pose.getTranslation();
+        var tip = origin.clone().add(offset.x, offset.y, offset.z)
+                .add(bladeDirectionFromRotation(pose.getLeftRotation()).multiply(HALF_DIAGONAL * pose.getScale().y));
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, tip, 2, 0.06, 0.06, 0.06, 0, CYAN_WHITE_DUST);
+    }
+
     private void emitBladeArc(Location startGrip, Location endGrip, float yawRadians,
                               float startYawOffset, float endYawOffset,
                               float startPitch, float endPitch,
@@ -2037,7 +2097,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         if (world == null) return;
         var candidates = sweep == null ? List.<Player>of()
                 : getCombatantsInRange(endGrip, BLADE_REACH_FROM_GRIP + sweep.radius() + 1.8);
-        var subSteps = 3;
+        // Keep the original hit samples for sweeps and smooth the visual-only drops.
+        var subSteps = sweep == null ? 4 : 3;
         for (var sub = 1; sub <= subSteps; sub++) {
             var fraction = sub / (double) subSteps;
             var grip = interpolateLocation(startGrip, endGrip, fraction);
@@ -2048,7 +2109,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             var direction = bladeDirectionFromRotation(rotation);
             for (var bladeFraction : BLADE_RIBBON_FRACTIONS) {
                 var point = grip.clone().add(direction.clone().multiply(BLADE_REACH_FROM_GRIP * bladeFraction));
-                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.015, 0.015, 0.015, 0, dust);
+                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.015, 0.015, 0.015, 0,
+                        bladeFraction <= 0.60 ? SLATE_BLUE_DUST : dust);
             }
             if (sweep == null && (!highlightEdge || sub != subSteps)) continue;
             var tip = grip.clone().add(direction.multiply(BLADE_REACH_FROM_GRIP));
@@ -2105,7 +2167,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 step++;
                 var progress = step == waveTicks ? 1.0 : (step - 1) / (double) (waveTicks - 1);
                 var radius = maxRadius * interpolate(0.25, 1.0, progress);
-                var pointCount = Math.max(12, (int) Math.ceil(radius * 3.0));
+                var pointCount = Math.max(18, (int) Math.ceil(radius * 6.0));
+                var innerRadius = radius * 0.72;
                 for (var index = 0; index < pointCount; index++) {
                     var angle = (2.0 * Math.PI / pointCount) * index;
                     var dx = Math.cos(angle);
@@ -2118,6 +2181,9 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     } else {
                         world.spawnParticle(Particle.DUST_COLOR_TRANSITION, spot, 1, 0, 0, 0, 0, CYAN_WHITE_DUST);
                     }
+                    var inner = new Location(world, center.getX() + dx * innerRadius, spot.getY() + 0.35,
+                            center.getZ() + dz * innerRadius);
+                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, inner, 1, 0, 0, 0, 0, SLATE_BLUE_DUST);
                     if (index % 2 == 0) {
                         world.spawnParticle(Particle.SNOWFLAKE, spot, 1, 0.06, 0.06, 0.06, 0.015);
                     }
@@ -2145,10 +2211,11 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private void drawFrostTether(Location hand, Location grip) {
         var world = hand.getWorld();
         if (world == null) return;
-        var segments = (int) Math.ceil(hand.distance(grip) / 0.55);
+        var segments = (int) Math.ceil(hand.distance(grip) / 0.35);
         for (var index = 1; index < segments; index++) {
             var point = interpolateLocation(hand, grip, index / (double) segments);
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0, CYAN_WHITE_DUST);
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0,
+                    index % 2 == 0 ? SLATE_BLUE_DUST : CYAN_WHITE_DUST);
         }
     }
 
@@ -2523,7 +2590,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         if (world == null) return;
         var left = rotateHorizontal(direction, -halfAngle);
         var right = rotateHorizontal(direction, halfAngle);
-        for (var distance = 1.8; distance <= length; distance += 1.6) {
+        for (var distance = 1.8; distance <= length; distance += 1.1) {
             var leftX = origin.getX() + left.getX() * distance;
             var leftZ = origin.getZ() + left.getZ() * distance;
             var rightX = origin.getX() + right.getX() * distance;
@@ -2535,7 +2602,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     new Location(world, rightX, surfaceY(world, rightX, rightZ, origin.getY()) + 0.16, rightZ),
                     1, 0, 0, 0, 0, TELEGRAPH_DUST);
         }
-        var arcSteps = 6;
+        var arcSteps = 14;
         for (var index = 0; index <= arcSteps; index++) {
             var angle = -halfAngle + (2.0 * halfAngle * index / arcSteps);
             var ray = rotateHorizontal(direction, angle);
@@ -2551,7 +2618,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         var world = center.getWorld();
         if (world == null) return;
         var baseYawRadians = Math.toRadians(centerYawDegrees);
-        var pointCount = 12;
+        var pointCount = 22;
         for (var index = 0; index <= pointCount; index++) {
             var offset = -Math.PI * 0.5 + (Math.PI * index / pointCount);
             var angle = baseYawRadians + offset;
@@ -2569,7 +2636,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private void drawHorizontalRing(Location center, double radius, Object dustData, boolean snapToTerrain) {
         var world = center.getWorld();
         if (world == null) return;
-        var pointCount = Math.max(14, (int) Math.ceil(radius * 3.5));
+        var pointCount = Math.max(18, (int) Math.ceil(radius * 6.0));
         for (var index = 0; index < pointCount; index++) {
             var angle = (2.0 * Math.PI / pointCount) * index;
             var x = center.getX() + Math.cos(angle) * radius;
