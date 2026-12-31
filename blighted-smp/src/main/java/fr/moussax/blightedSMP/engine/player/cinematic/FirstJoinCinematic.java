@@ -89,7 +89,6 @@ public final class FirstJoinCinematic {
     private DisplayGroup shardDisplays;
     private double effectiveLiftHeight = MAXIMUM_LIFT_HEIGHT;
     private boolean isSuspended;
-    private boolean previousInvulnerable;
     private boolean previousGravity;
     private boolean previousAllowFlight;
     private boolean previousFlying;
@@ -358,13 +357,13 @@ public final class FirstJoinCinematic {
 
     private void beginSuspension() {
         if (isSuspended) return;
-        previousInvulnerable = player.isInvulnerable();
+        // PlayerListener cancels damage during the cinematic. Spigot includes temporary
+        // loading protection in isInvulnerable(), but setInvulnerable() writes a persistent flag.
         previousGravity = player.hasGravity();
         previousAllowFlight = player.getAllowFlight();
         previousFlying = player.isFlying();
         previousFlySpeed = player.getFlySpeed();
 
-        player.setInvulnerable(true);
         player.setGravity(false);
         player.setAllowFlight(true);
         player.setFlying(true);
@@ -402,7 +401,6 @@ public final class FirstJoinCinematic {
         isSuspended = false;
         if (!player.isOnline()) return;
 
-        player.setInvulnerable(previousInvulnerable);
         player.setGravity(previousGravity);
         player.setFlySpeed(previousFlySpeed);
         player.setAllowFlight(previousAllowFlight);
