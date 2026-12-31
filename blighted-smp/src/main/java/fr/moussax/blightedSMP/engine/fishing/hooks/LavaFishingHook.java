@@ -10,6 +10,8 @@ import fr.moussax.blightedSMP.engine.fishing.registry.FishingLootRegistry;
 import fr.moussax.blightedSMP.engine.items.ItemType;
 import fr.moussax.blightedSMP.engine.player.BlightedPlayer;
 import org.bukkit.*;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Levelled;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ExperienceOrb;
@@ -25,13 +27,11 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class LavaFishingHook implements CustomFishingHook {
     private static final Map<UUID, LavaFishingHook> ACTIVE_HOOKS = new HashMap<>();
 
-    private static final double FLOAT_TARGET_HIGH = 0.95;
-    private static final double FLOAT_TARGET_LOW = 0.80;
+    private static final double BITE_DIP = 0.15;
+    private static final double MAX_FLOAT_STEP = 0.04;
+    private static final double HOOK_GRAVITY = 0.03;
     private static final double PARTICLE_SPEED = 0.15;
     private static final double PARTICLE_DISTANCE_SQUARED = 0.25 * 0.25;
-
-    private static final Vector FLOAT_UP = new Vector(0, 0.04, 0);
-    private static final Vector FLOAT_DOWN = new Vector(0, -0.01, 0);
 
     private static final int BASE_MIN_WAIT_TICKS = 160; // 8 seconds
     private static final int BASE_MAX_WAIT_TICKS = 400; // 20 seconds
@@ -60,7 +60,7 @@ public final class LavaFishingHook implements CustomFishingHook {
         this.hook.setFireTicks(0);
 
         ACTIVE_HOOKS.put(hook.getUniqueId(), this);
-        startLavaTask(calculateWaitTime());
+        startLavaTask();
     }
 
     private int calculateWaitTime() {
@@ -72,20 +72,17 @@ public final class LavaFishingHook implements CustomFishingHook {
         return BASE_BITE_WINDOW_TICKS + (luckOfSeaLevel * 10);
     }
 
-    private void startLavaTask(int ticksUntilCatch) {
+    private void startLavaTask() {
+        isReadyToCatch = false;
+        if (task != null) task.cancel();
         task = new BukkitRunnable() {
-            private int timer = ticksUntilCatch;
+            private int timer = calculateWaitTime();
 
             @Override
             public void run() {
                 if (isInvalid()) return;
 
-                if (hook.getLocation().getBlock().getType() != Material.LAVA) {
-                    hook.setGravity(true);
-                    return;
-                }
-
-                adjustHookFloat(FLOAT_TARGET_HIGH);
+                if (!adjustHookFloat(0)) return;
 
                 if (--timer <= 0) {
                     startCatchAnimation();
@@ -114,9 +111,13 @@ public final class LavaFishingHook implements CustomFishingHook {
             public void run() {
                 if (isInvalid()) return;
 
+                if (!adjustHookFloat(reachedHook ? BITE_DIP : 0)) {
+                    startLavaTask();
+                    return;
+                }
+
                 if (!reachedHook) {
                     moveParticleToHook(particleLocation);
-                    adjustHookFloat(FLOAT_TARGET_HIGH);
 
                     if (particleLocation.distanceSquared(hook.getLocation()) < PARTICLE_DISTANCE_SQUARED) {
                         reachedHook = true;
@@ -124,11 +125,9 @@ public final class LavaFishingHook implements CustomFishingHook {
                     }
                 } else {
                     isReadyToCatch = true;
-                    adjustHookFloat(FLOAT_TARGET_LOW);
-
                     if (--readyTicks <= 0) {
                         FishingComboTracker.resetCombo(player, FishingMethod.LAVA);
-                        remove();
+                        startLavaTask();
                     }
                 }
             }
@@ -164,11 +163,29 @@ public final class LavaFishingHook implements CustomFishingHook {
         );
     }
 
-    private void adjustHookFloat(double targetOffset) {
-        hook.setGravity(false);
-        double currentOffset = hook.getLocation().getY() - hook.getLocation().getBlockY();
+    private boolean adjustHookFloat(double dip) {
+        var location = hook.getLocation();
+        var block = location.getBlock();
+        if (block.getType() != Material.LAVA) {
+            hook.setGravity(true);
+            return false;
+        }
 
-        hook.setVelocity(currentOffset < targetOffset ? FLOAT_UP : FLOAT_DOWN);
+        hook.setGravity(false);
+        // FishingHook applies its default gravity outside water even when gravity is disabled.
+        var gravity = hook.isOnGround() ? 0.0 : HOOK_GRAVITY;
+        if (block.getRelative(BlockFace.UP).getType() == Material.LAVA) {
+            hook.setVelocity(new Vector(0, gravity + MAX_FLOAT_STEP, 0));
+            return false;
+        }
+
+        // Levels 8–15 are falling lava and share the source height.
+        var level = ((Levelled) block.getBlockData()).getLevel();
+        var height = (8 - Math.min(level, 7)) / 9.0;
+        var target = block.getY() + height - Math.min(dip, height * 0.5);
+        var step = Math.clamp(target - location.getY(), -MAX_FLOAT_STEP, MAX_FLOAT_STEP);
+        hook.setVelocity(new Vector(0, gravity + step, 0));
+        return true;
     }
 
     @Override
