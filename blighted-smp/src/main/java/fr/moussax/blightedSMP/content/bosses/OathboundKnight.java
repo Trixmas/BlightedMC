@@ -311,6 +311,21 @@ public final class OathboundKnight extends BlightedEntity {
     }
 
     @Override
+    public void cleanup() {
+        stopCombat();
+        super.cleanup();
+    }
+
+    private void stopCombat() {
+        if (pendingCatchRemoval != null) pendingCatchRemoval.run();
+        cancelActiveAbilities();
+        if (isAlive() && entity instanceof Mob mob) {
+            mob.setAI(true);
+            mob.setRotation(mob.getLocation().getYaw(), 0f);
+        }
+    }
+
+    @Override
     protected void onDefineBehavior() {
         registerPhase(1.0, () -> {
             currentPhase = 1;
@@ -2889,8 +2904,7 @@ public final class OathboundKnight extends BlightedEntity {
 
     @Override
     public void onDeath(Location location) {
-        if (pendingCatchRemoval != null) pendingCatchRemoval.run();
-        cancelActiveAbilities();
+        stopCombat();
         var world = location.getWorld();
         if (world != null) {
             world.playSound(location, Sound.ITEM_SHIELD_BREAK, 1.4f, 0.55f);

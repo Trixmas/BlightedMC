@@ -304,9 +304,17 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     @Override
     public void cleanup() {
         HandlerList.unregisterAll(this);
+        stopCombat();
+        super.cleanup();
+    }
+
+    private void stopCombat() {
         if (pendingCatchRemoval != null) pendingCatchRemoval.run();
         cancelActiveAbilities();
-        super.cleanup();
+        if (isAlive() && entity instanceof Mob mob) {
+            mob.setAI(true);
+            mob.setRotation(mob.getLocation().getYaw(), 0f);
+        }
     }
 
     @Override
@@ -1960,8 +1968,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
     @Override
     public void onDeath(Location location) {
-        if (pendingCatchRemoval != null) pendingCatchRemoval.run();
-        cancelActiveAbilities();
+        stopCombat();
         var world = location.getWorld();
         if (world != null) {
             world.playSound(location, Sound.ENTITY_IRON_GOLEM_HURT, 1.45f, 0.4f);
@@ -2187,13 +2194,14 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         setMainHandEquipped(true);
         if (blade == null || !blade.isValid()) return;
         activeDisplayIds.remove(blade.getUniqueId());
-        pendingCatchRemoval = () -> {
-            pendingCatchRemoval = null;
-            if (blade.isValid()) blade.remove();
-        };
-        Bukkit.getScheduler().runTaskLater(BlightedSMP.getInstance(), () -> {
+        var removalTask = Bukkit.getScheduler().runTaskLater(BlightedSMP.getInstance(), () -> {
             if (pendingCatchRemoval != null) pendingCatchRemoval.run();
         }, 1L);
+        pendingCatchRemoval = () -> {
+            pendingCatchRemoval = null;
+            removalTask.cancel();
+            if (blade.isValid()) blade.remove();
+        };
     }
 
     private static void applyTransform(ItemDisplay display, Transformation transform, int interpolationTicks) {

@@ -192,6 +192,20 @@ public final class AstralRemnantKnight extends BlightedEntity {
     }
 
     @Override
+    public void cleanup() {
+        stopCombat();
+        super.cleanup();
+    }
+
+    private void stopCombat() {
+        cancelActiveAbilities();
+        if (isAlive() && entity instanceof Mob mob) {
+            mob.setAI(true);
+            mob.setRotation(mob.getLocation().getYaw(), 0f);
+        }
+    }
+
+    @Override
     protected void onDefineBehavior() {
         registerPhase(1.0, () -> {
             currentPhase = 1;
@@ -1261,7 +1275,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
 
     @Override
     public void onDeath(Location location) {
-        cancelActiveAbilities();
+        stopCombat();
         clearAstralForm();
         setHeldBlock(null);
         var world = location.getWorld();
