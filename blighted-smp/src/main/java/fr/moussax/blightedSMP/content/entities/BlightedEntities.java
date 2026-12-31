@@ -1,6 +1,7 @@
 package fr.moussax.blightedSMP.content.entities;
 
 import fr.moussax.blightedSMP.content.bosses.AstralRemnantKnight;
+import fr.moussax.blightedSMP.content.bosses.GlacialSentinelKnight;
 import fr.moussax.blightedSMP.content.bosses.OathboundKnight;
 import fr.moussax.blightedSMP.content.entities.powerful.Illusioner;
 import fr.moussax.blightedSMP.content.factions.twisted.*;
@@ -21,10 +22,12 @@ public class BlightedEntities implements RegistryModule<Consumer<BlightedEntity>
         registry.accept(new TwistedSpider());
         registry.accept(new TwistedWolf());
         registry.accept(new TwistedZombie());
-
-        registry.accept(new OathboundKnight());
-        registry.accept(new AstralRemnantKnight());
         registry.accept(new Illusioner());
         registry.accept(new CorruptionDummy());
+
+        // Ancient Knights
+        registry.accept(new AstralRemnantKnight());
+        registry.accept(new GlacialSentinelKnight());
+        registry.accept(new OathboundKnight());
     }
 }
