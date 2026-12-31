@@ -21,7 +21,7 @@ import org.bukkit.util.Vector;
 
 import java.util.*;
 
-@EntityImmunities({DamageType.FALL, DamageType.MACE})
+@EntityImmunities({DamageType.FALL, DamageType.MACE, DamageType.FIRE})
 @EntityResistance(type = DamageType.MAGIC, percent = 60.0)
 public final class AstralRemnantKnight extends BlightedEntity {
 
@@ -187,6 +187,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
     @Override
     protected void onConfigureAI(LivingEntity spawned) {
         spawned.setSilent(true);
+        spawned.setFireTicks(0);
         spawned.setAI(true);
         CelestialKnightAI.init(spawned);
     }

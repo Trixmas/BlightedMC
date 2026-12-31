@@ -2,6 +2,7 @@ package fr.moussax.blightedSMP.content.utils.ai;
 
 import fr.moussax.blightedSMP.content.bosses.AstralRemnantKnight;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
+import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
@@ -16,11 +17,14 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import org.bukkit.craftbukkit.entity.CraftAbstractArrow;
 import org.bukkit.craftbukkit.entity.CraftMob;
 import org.bukkit.damage.DamageSource;
-import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityCombustEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 
 import java.lang.invoke.MethodHandles;
@@ -66,6 +70,39 @@ public final class CelestialKnightAI implements Listener {
         ));
     }
 
+    private static boolean isAstralKnight(Entity entity) {
+        return entity instanceof org.bukkit.entity.Enderman
+                && EntityManager.getDirectBlightedEntity(entity.getUniqueId()) instanceof AstralRemnantKnight knight
+                && knight.isAlive();
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onCombust(EntityCombustEvent event) {
+        if (isAstralKnight(event.getEntity())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFireDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof LivingEntity target) || !DamageType.FIRE.isImmune(target, event)
+                || !isAstralKnight(target)) return;
+
+        // Cancel before the shared damage listener plays a hurt animation and resets velocity.
+        event.setCancelled(true);
+        target.setFireTicks(0);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDrowning(EntityDamageEvent event) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.DROWNING && isAstralKnight(event.getEntity())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onTeleport(EntityTeleportEvent event) {
+        if (isAstralKnight(event.getEntity())) event.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onArrowHit(ProjectileHitEvent event) {
         if (!(event.getEntity() instanceof CraftAbstractArrow arrow)
@@ -74,7 +111,8 @@ public final class CelestialKnightAI implements Listener {
         if (!(EntityManager.getDirectBlightedEntity(target.getUniqueId()) instanceof AstralRemnantKnight knight)
                 || !knight.isAlive() || target.isInsideVehicle()) return;
 
-        var type = shooter instanceof org.bukkit.entity.Player ? DamageType.PLAYER_ATTACK : DamageType.MOB_ATTACK;
+        var type = shooter instanceof org.bukkit.entity.Player
+                ? org.bukkit.damage.DamageType.PLAYER_ATTACK : org.bukkit.damage.DamageType.MOB_ATTACK;
         var source = DamageSource.builder(type)
                 .withDirectEntity(arrow)
                 .withCausingEntity(shooter)
