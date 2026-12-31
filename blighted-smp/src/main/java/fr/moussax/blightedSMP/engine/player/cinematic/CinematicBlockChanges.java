@@ -4,18 +4,14 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
-final class CinematicBlockChanges {
+public final class CinematicBlockChanges {
     private static final int CHUNK_WIDTH_BLOCKS = 16;
 
     private final Map<Block, Set<Player>> recipients = new HashMap<>();
 
-    void show(Block block, BlockData replacement, Collection<Player> viewers) {
+    public void show(Block block, BlockData replacement, Collection<Player> viewers) {
         if (viewers.isEmpty()) return;
 
         var location = block.getLocation();
@@ -26,7 +22,7 @@ final class CinematicBlockChanges {
         }
     }
 
-    void restore(Block block) {
+    public void restore(Block block) {
         var blockRecipients = recipients.remove(block);
         if (blockRecipients == null) return;
 
@@ -44,7 +40,7 @@ final class CinematicBlockChanges {
         }
     }
 
-    void restoreAll() {
+    public void restoreAll() {
         for (var block : Set.copyOf(recipients.keySet())) {
             restore(block);
         }
