@@ -31,7 +31,7 @@ import org.joml.Vector3f;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-@EntityImmunities({DamageType.FALL})
+@EntityImmunities({DamageType.FALL, DamageType.MACE})
 @EntityResistance(type = DamageType.MAGIC, percent = 75.0)
 public final class OathboundKnight extends BlightedEntity {
 
