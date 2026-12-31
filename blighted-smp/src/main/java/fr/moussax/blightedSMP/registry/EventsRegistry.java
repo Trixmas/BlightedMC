@@ -6,6 +6,7 @@ import fr.moussax.bedrock.ui.menu.system.MenuSystem;
 import fr.moussax.bedrock.ui.sign.SignInput;
 import fr.moussax.bedrock.ui.title.Title;
 import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.content.utils.ai.CelestialKnightAI;
 import fr.moussax.blightedSMP.engine.blocks.BlightedBlockListener;
 import fr.moussax.blightedSMP.engine.entities.listeners.BlightedEntitiesListener;
 import fr.moussax.blightedSMP.engine.entities.listeners.EntityComponentListener;
@@ -70,6 +71,7 @@ public final class EventsRegistry {
         pluginManager.registerEvents(new BlightedEntitiesListener(), instance);
         pluginManager.registerEvents(new ItemLootOutline(), instance);
         pluginManager.registerEvents(new EntityComponentListener(), instance);
+        pluginManager.registerEvents(new CelestialKnightAI(), instance);
         pluginManager.registerEvents(spawnableEntitiesListener, instance);
         pluginManager.registerEvents(new BlightedBlockListener(), instance);
         pluginManager.registerEvents(new PlayerListener(), instance);
