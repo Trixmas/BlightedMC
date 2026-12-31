@@ -26,6 +26,7 @@ public final class FreezingComponent extends SoulCorruptionComponent {
         if (event.getDamage() <= 0 || (target instanceof Player player && player.isBlocking())) return;
 
         target.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, tier - 1));
+        target.addPotionEffect(new PotionEffect(PotionEffectType.FREEZING, 60 * tier, tier - 1));
         target.setFreezeTicks(Math.max(target.getFreezeTicks(), 80 * tier));
         var center = target.getLocation().add(0, target.getHeight() / 2.0, 0);
         var world = target.getWorld();
