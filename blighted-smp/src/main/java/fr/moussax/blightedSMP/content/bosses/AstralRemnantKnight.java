@@ -178,7 +178,6 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 .knockbackResistance(0.65)
                 .set(Attribute.ARMOR, 10.0)
                 .set(Attribute.ARMOR_TOUGHNESS, 4.0)
-                .set(Attribute.MOVEMENT_SPEED, 0.36)
                 .set(Attribute.STEP_HEIGHT, 1.1)
                 .set(Attribute.FOLLOW_RANGE, FOLLOW_RANGE)
         );
