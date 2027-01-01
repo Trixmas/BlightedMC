@@ -2,6 +2,7 @@ package fr.moussax.blightedSMP.content.bosses;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.content.bosses.KnightCombat.Target;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
 import fr.moussax.blightedSMP.engine.entities.defense.EntityImmunities;
@@ -35,14 +36,16 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.BiPredicate;
+import java.util.function.ObjIntConsumer;
+import java.util.function.Predicate;
 import java.util.concurrent.ThreadLocalRandom;
 
 @EntityImmunities({DamageType.FALL, DamageType.MACE})
 @EntityResistance(type = DamageType.MAGIC, percent = 50.0)
 public final class GlacialSentinelKnight extends BlightedEntity implements Listener {
 
-    private enum AbilityType {
-        NONE,
+    enum AbilityType {
         GLACIAL_SLAM,
         GLACIAL_CLEAVE,
         FROST_BREAKER,
@@ -121,8 +124,6 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static final int BLADE_RECALL_TICKS = 4;
 
     private static final long DECISION_TICK_INTERVAL_TICKS = 5L;
-    private static final int PROJECTILE_MEMORY_TICKS = 60;
-    private static final int SHIELD_BLOCK_MEMORY_TICKS = 80;
     private static final int MELEE_SPAM_WINDOW_TICKS = 22;
     private static final int MELEE_SPAM_PARRY_THRESHOLD = 3;
     private static final int PARRY_GUARD_TICKS = 10;
@@ -130,8 +131,6 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static final int PARRY_COOLDOWN_MINIMUM_TICKS = 35;
     private static final double PARRY_SHOVE_RADIUS = 4.8;
     private static final double PARRY_DAMAGE_MULTIPLIER = 0.40;
-    private static final int GRUDGE_MEMORY_TICKS = 80;
-    private static final int KITE_MEMORY_TICKS = 40;
     private static final double KITE_DISTANCE_GAIN_THRESHOLD = 2.4;
     private static final int TARGET_NOTICE_TICKS = 4;
     private static final int RECOVERY_BREATHER_TICKS = 24;
@@ -217,33 +216,18 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
     private final Set<UUID> activeDisplayIds = new HashSet<>();
     private final List<BukkitRunnable> activeTasks = new ArrayList<>();
-    private final EnumMap<AbilityType, Integer> abilityReadyTick = new EnumMap<>(AbilityType.class);
-    private final Deque<Integer> recentProjectileHitTicks = new ArrayDeque<>();
-    private final Deque<Integer> recentShieldBlockTicks = new ArrayDeque<>();
+    private final GlacialCombat combat = new GlacialCombat(
+            this::hasLineOfSight, this::isFrosted, this::notice, this::dispatchSpecial);
     private final Deque<Integer> recentMeleeHitTicks = new ArrayDeque<>();
     private final Map<UUID, Integer> shatterGraceUntilTick = new HashMap<>();
     private final CinematicBlockChanges transitionBlockChanges = new CinematicBlockChanges();
 
-    private int currentPhase = 1;
     private boolean transitionInProgress = false;
     private boolean staggered = false;
     private Runnable pendingCatchRemoval;
-    private int nextDecisionTick = 0;
     private int nextMeleeTick = 0;
     private int parryActiveUntilTick = 0;
     private int parryReadyTick = 0;
-    private UUID lastAttackerId = null;
-    private int lastAttackerTick = -100;
-    private UUID lastTrackedTargetId = null;
-    private double lastTrackedDistance = 0.0;
-    private double kiteDistanceGain = 0.0;
-    private int kiteLastGainTick = -100;
-    private UUID noticedTargetId = null;
-    private int noticeUntilTick = 0;
-    private AbilityType pendingSpecialAfterNotice = AbilityType.NONE;
-    private AbilityType lastSpecial = AbilityType.NONE;
-    private AbilityType queuedCombo = AbilityType.NONE;
-    private int comboExpiresTick = 0;
 
     public GlacialSentinelKnight() {
         super("GLACIAL_SENTINEL_KNIGHT", "Glacial Sentinel", EntityType.FROSTBITE);
@@ -315,6 +299,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     }
 
     private void stopCombat() {
+        combat.resetForTransition();
         if (pendingCatchRemoval != null) pendingCatchRemoval.run();
         cancelActiveAbilities();
         if (isAlive() && entity instanceof Mob mob) {
@@ -326,7 +311,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     @Override
     protected void onDefineBehavior() {
         registerPhase(1.0, () -> {
-            currentPhase = 1;
+            combat.enterPhase(1);
             setMainHandEquipped(true);
             addPhaseAbility(10L, DECISION_TICK_INTERVAL_TICKS, this::tickCombatBehavior);
             addPhaseAbility(6L, 6L, this::emitPresenceAura);
@@ -350,9 +335,9 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         var world = entity.getWorld();
         var feet = entity.getLocation().add(0, 0.2, 0);
         var torso = entity.getLocation().add(0, BOSS_HEIGHT * 0.52, 0);
-        world.spawnParticle(Particle.DUST, torso, currentPhase == 1 ? 2 : 3, 0.45, 0.75, 0.45, 0, SLATE_DUST);
-        world.spawnParticle(Particle.WHITE_ASH, torso, currentPhase == 1 ? 1 : 2, 0.45, 0.65, 0.45, 0.01);
-        if (currentPhase >= 2) {
+        world.spawnParticle(Particle.DUST, torso, combat.phase == 1 ? 2 : 3, 0.45, 0.75, 0.45, 0, SLATE_DUST);
+        world.spawnParticle(Particle.WHITE_ASH, torso, combat.phase == 1 ? 1 : 2, 0.45, 0.65, 0.45, 0.01);
+        if (combat.phase >= 2) {
             world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 2, 0.55, 0.75, 0.55, 0, CYAN_WHITE_DUST);
             world.spawnParticle(Particle.SNOWFLAKE, feet, 2, 0.5, 0.08, 0.5, 0.01);
         }
@@ -362,163 +347,47 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         if (!isAlive() || isPerformingAbility() || transitionInProgress) return;
 
         var currentTick = entity.getTicksLived();
-        pruneMemoryQueues(currentTick);
+        shatterGraceUntilTick.values().removeIf(expiry -> currentTick >= expiry);
+        if (combat.handleNotice(currentTick, this::nearbyTargets)) return;
 
-        if (pendingSpecialAfterNotice != AbilityType.NONE) {
-            if (currentTick < noticeUntilTick) return;
-            var pending = pendingSpecialAfterNotice;
-            pendingSpecialAfterNotice = AbilityType.NONE;
-            noticeUntilTick = 0;
-            var target = noticedTargetId != null ? Bukkit.getPlayer(noticedTargetId) : null;
-            if (target != null && isReady(pending, currentTick) && isCombatPlayer(target)
-                    && target.getWorld().equals(entity.getWorld())) {
-                dispatchSpecial(pending, target);
-            } else {
-                noticedTargetId = null;
-            }
+        var combatants = nearbyTargets();
+        var closest = combatants.stream().min(Comparator.comparingDouble(Target::distance)).orElse(null);
+        if (closest == null) {
+            combat.clearTargets();
             return;
         }
 
-        var origin = entity.getLocation();
-        var combatants = getCombatantsInRange(EXECUTION_MAXIMUM_RANGE + 4.0);
-        var nearest = combatants.stream()
-                .min(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)))
-                .orElse(null);
-        if (nearest == null) {
-            noticedTargetId = null;
-            resetKiteTracking();
-            return;
-        }
+        var nearest = closest.player();
+        var nearestDistance = closest.distance();
+        combat.updateKiteTracking(closest, currentTick, MELEE_RANGE);
+        if (combat.trySpecial(currentTick, combatants, nearestDistance)) return;
 
-        var nearestDistanceSquared = nearest.getLocation().distanceSquared(origin);
-        var nearestDistance = Math.sqrt(nearestDistanceSquared);
-        updateKiteTracking(nearest, nearestDistance, currentTick);
-
-        if (queuedCombo != AbilityType.NONE) {
-            if (currentTick > comboExpiresTick) {
-                queuedCombo = AbilityType.NONE;
-            } else if (currentTick >= nextDecisionTick && isReady(queuedCombo, currentTick) && tryStartSpecial(queuedCombo, currentTick)) {
-                queuedCombo = AbilityType.NONE;
-                return;
-            }
-        }
-
-        if (currentTick >= nextDecisionTick) {
-            var chosen = chooseNextSpecial(currentTick, nearestDistance, combatants);
-            if (chosen != AbilityType.NONE && tryStartSpecial(chosen, currentTick)) return;
-        }
-
-        if (nearestDistanceSquared <= MELEE_RANGE * MELEE_RANGE && currentTick >= nextMeleeTick && hasLineOfSight(nearest)) {
+        if (nearestDistance <= MELEE_RANGE && currentTick >= nextMeleeTick && hasLineOfSight(nearest)) {
             faceBossToward(nearest.getLocation());
             if (entity instanceof Mob mob) mob.swingMainHand();
             var world = entity.getWorld();
+            var origin = entity.getLocation();
             world.playSound(origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.05f, 0.62f);
             world.playSound(origin, Sound.ITEM_ARMOR_EQUIP_NETHERITE, 0.7f, 0.85f);
             if (nearest.isBlocking()) {
-                recentShieldBlockTicks.addLast(currentTick);
-                pruneMemoryQueues(currentTick);
+                combat.recordShieldBlock(currentTick);
             }
             nearest.damage(MELEE_DAMAGE, entity);
             applyFrost(nearest, 65, 0, 90);
             var torso = nearest.getLocation().add(0, 1.0, 0);
             world.spawnParticle(Particle.SNOWFLAKE, torso, 4, 0.25, 0.25, 0.25, 0.03);
             world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 5, 0.25, 0.25, 0.25, 0, CYAN_WHITE_DUST);
-            nextMeleeTick = currentTick + (currentPhase >= 3 ? 16 : 20);
+            nextMeleeTick = currentTick + (combat.phase >= 3 ? 16 : 20);
         }
     }
 
-    private boolean tryStartSpecial(AbilityType chosen, int currentTick) {
-        var target = resolveSpecialTarget(chosen);
-        if (target == null) return false;
-        if (!target.getUniqueId().equals(noticedTargetId)) {
-            noticedTargetId = target.getUniqueId();
-            pendingSpecialAfterNotice = chosen;
-            noticeUntilTick = currentTick + TARGET_NOTICE_TICKS;
-            faceBossToward(target.getLocation());
-            addPhaseDelayedAction(TARGET_NOTICE_TICKS, this::tickCombatBehavior);
-            return true;
-        }
-        return dispatchSpecial(chosen, target);
+    private List<Target> nearbyTargets() {
+        return KnightCombat.nearbyTargets(entity.getLocation(), EXECUTION_MAXIMUM_RANGE + 4.0);
     }
 
-    private Player resolveSpecialTarget(AbilityType type) {
-        var origin = entity.getLocation();
-        var currentTick = entity.getTicksLived();
-        return switch (type) {
-            case GLACIAL_SLAM -> getCombatantsInRange(SLAM_MAXIMUM_RANGE).stream()
-                    .filter(player -> player.getLocation().distanceSquared(origin) >= SLAM_MINIMUM_RANGE * SLAM_MINIMUM_RANGE)
-                    .min(Comparator.comparingDouble(player -> player.getLocation().distance(origin)
-                            - (isGrudgeTarget(player, currentTick) ? 4.5 : 0.0)))
-                    .orElse(null);
-            case GLACIAL_CLEAVE -> getCombatantsInRange(CLEAVE_MAXIMUM_RANGE).stream()
-                    .filter(player -> player.getLocation().distanceSquared(origin) >= CLEAVE_MINIMUM_RANGE * CLEAVE_MINIMUM_RANGE)
-                    .filter(this::hasLineOfSight)
-                    .max(Comparator.comparingDouble(player -> player.getLocation().distance(origin)
-                            + (isGrudgeTarget(player, currentTick) ? 5.0 : 0.0)))
-                    .orElse(null);
-            case FROST_BREAKER -> findNearestCombatant(BREAKER_MAXIMUM_RANGE);
-            case PERMAFROST_EXECUTION -> getCombatantsInRange(EXECUTION_MAXIMUM_RANGE).stream()
-                    .filter(player -> player.getLocation().distanceSquared(origin) >= EXECUTION_MINIMUM_RANGE * EXECUTION_MINIMUM_RANGE)
-                    .min(Comparator.comparingDouble(player -> player.getLocation().distance(origin)
-                            - (isFrosted(player) ? 7.5 : 0.0)))
-                    .orElse(null);
-            case NONE -> null;
-        };
-    }
-
-    private AbilityType chooseNextSpecial(int currentTick, double distance, List<Player> combatants) {
-        var projectileHits = recentProjectileHitTicks.size();
-        var shieldBlocks = recentShieldBlockTicks.size();
-        var isBeingKited = kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD
-                && currentTick - kiteLastGainTick <= KITE_MEMORY_TICKS;
-        var frostedCount = 0;
-        for (var player : combatants) {
-            if (isFrosted(player)) frostedCount++;
-        }
-
-        var candidates = new EnumMap<AbilityType, Double>(AbilityType.class);
-
-        if (isReady(AbilityType.GLACIAL_SLAM, currentTick) && distance >= SLAM_MINIMUM_RANGE && distance <= SLAM_MAXIMUM_RANGE) {
-            var weight = 2.7 + (distance > 10.0 ? 1.6 : 0.0);
-            if (shieldBlocks >= 2) weight += 1.5;
-            if (isBeingKited) weight += 2.3;
-            if (lastSpecial == AbilityType.GLACIAL_SLAM) weight *= 0.25;
-            candidates.put(AbilityType.GLACIAL_SLAM, weight);
-        }
-
-        if (isReady(AbilityType.GLACIAL_CLEAVE, currentTick) && distance >= CLEAVE_MINIMUM_RANGE && distance <= CLEAVE_MAXIMUM_RANGE) {
-            var weight = 2.6;
-            if (projectileHits >= 2) weight += 1.7;
-            if (isBeingKited) weight += 1.8;
-            if (lastSpecial == AbilityType.GLACIAL_CLEAVE) weight *= 0.25;
-            candidates.put(AbilityType.GLACIAL_CLEAVE, weight);
-        }
-
-        if (isReady(AbilityType.FROST_BREAKER, currentTick) && distance <= BREAKER_MAXIMUM_RANGE) {
-            var weight = 2.9;
-            if (shieldBlocks >= 2) weight += 2.0;
-            if (lastSpecial == AbilityType.FROST_BREAKER) weight *= 0.2;
-            candidates.put(AbilityType.FROST_BREAKER, weight);
-        }
-
-        if (currentPhase >= 3 && isReady(AbilityType.PERMAFROST_EXECUTION, currentTick)
-                && distance >= EXECUTION_MINIMUM_RANGE && distance <= EXECUTION_MAXIMUM_RANGE) {
-            var weight = 2.8 + frostedCount * 2.4;
-            if (lastSpecial == AbilityType.PERMAFROST_EXECUTION) weight *= 0.15;
-            candidates.put(AbilityType.PERMAFROST_EXECUTION, weight);
-        }
-
-        if (candidates.isEmpty()) return AbilityType.NONE;
-
-        var totalWeight = 0.0;
-        for (var value : candidates.values()) totalWeight += value;
-        var roll = Math.random() * totalWeight;
-        var cumulative = 0.0;
-        for (var entry : candidates.entrySet()) {
-            cumulative += entry.getValue();
-            if (roll <= cumulative) return entry.getKey();
-        }
-        return AbilityType.NONE;
+    private void notice(Player target, int delayTicks) {
+        faceBossToward(target.getLocation());
+        addPhaseDelayedAction(delayTicks, this::tickCombatBehavior);
     }
 
     private boolean dispatchSpecial(AbilityType type, Player target) {
@@ -527,41 +396,136 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             case GLACIAL_CLEAVE -> executeGlacialCleave(target);
             case FROST_BREAKER -> executeFrostBreaker(target);
             case PERMAFROST_EXECUTION -> executePermafrostExecution(target);
-            default -> false;
         };
     }
 
-    private boolean isReady(AbilityType type, int currentTick) {
-        return currentTick >= abilityReadyTick.getOrDefault(type, 0);
-    }
+    static final class GlacialCombat extends KnightCombat<AbilityType> {
+        private final Predicate<Player> lineOfSight;
+        private final Predicate<Player> frosted;
+        private final ObjIntConsumer<Player> notice;
+        private final BiPredicate<AbilityType, Player> cast;
+        private int phase = 1;
 
-    private void recordSpecialUsed(AbilityType type, int currentTick) {
-        resetKiteTracking();
-        lastSpecial = type;
-        var cooldown = switch (type) {
-            case GLACIAL_SLAM ->
-                    currentPhase == 1 ? COOLDOWN_SLAM_PHASE_ONE : currentPhase == 2 ? COOLDOWN_SLAM_PHASE_TWO : COOLDOWN_SLAM_PHASE_THREE;
-            case GLACIAL_CLEAVE ->
-                    currentPhase == 1 ? COOLDOWN_CLEAVE_PHASE_ONE : currentPhase == 2 ? COOLDOWN_CLEAVE_PHASE_TWO : COOLDOWN_CLEAVE_PHASE_THREE;
-            case FROST_BREAKER ->
-                    currentPhase == 1 ? COOLDOWN_BREAKER_PHASE_ONE : currentPhase == 2 ? COOLDOWN_BREAKER_PHASE_TWO : COOLDOWN_BREAKER_PHASE_THREE;
-            case PERMAFROST_EXECUTION -> COOLDOWN_EXECUTION_PHASE_THREE;
-            default -> 40;
-        };
-        abilityReadyTick.put(type, currentTick + cooldown);
-    }
+        GlacialCombat(Predicate<Player> lineOfSight, Predicate<Player> frosted,
+                      ObjIntConsumer<Player> notice, BiPredicate<AbilityType, Player> cast) {
+            super(AbilityType.class, TARGET_NOTICE_TICKS, COMBO_WINDOW_TICKS, KITE_DISTANCE_GAIN_THRESHOLD);
+            this.lineOfSight = lineOfSight;
+            this.frosted = frosted;
+            this.notice = notice;
+            this.cast = cast;
+        }
 
-    private void queueCombo(AbilityType next, int currentTick, int recoveryTicks) {
-        queuedCombo = next;
-        comboExpiresTick = currentTick + COMBO_WINDOW_TICKS;
-        nextDecisionTick = currentTick + recoveryTicks;
+        void enterPhase(int phase) {
+            resetForTransitionKeepingLastSpecial();
+            this.phase = phase;
+        }
+
+        @Override
+        protected boolean isEligible(AbilityType ability, Target target) {
+            var distance = target.distance();
+            return switch (ability) {
+                case GLACIAL_SLAM -> distance >= SLAM_MINIMUM_RANGE && distance <= SLAM_MAXIMUM_RANGE;
+                case GLACIAL_CLEAVE -> distance >= CLEAVE_MINIMUM_RANGE && distance <= CLEAVE_MAXIMUM_RANGE
+                        && lineOfSight.test(target.player());
+                case FROST_BREAKER -> distance <= BREAKER_MAXIMUM_RANGE;
+                case PERMAFROST_EXECUTION -> phase == 3 && distance >= EXECUTION_MINIMUM_RANGE
+                        && distance <= EXECUTION_MAXIMUM_RANGE;
+            };
+        }
+
+        @Override
+        protected double targetScore(AbilityType ability, Target target, int now) {
+            var distance = target.distance();
+            var grudge = isGrudgeTarget(target.player(), now);
+            return switch (ability) {
+                case GLACIAL_SLAM -> (grudge ? 4.5 : 0.0) - distance;
+                case GLACIAL_CLEAVE -> distance + (grudge ? 5.0 : 0.0);
+                case FROST_BREAKER -> -distance;
+                case PERMAFROST_EXECUTION -> (frosted.test(target.player()) ? 7.5 : 0.0) - distance;
+            };
+        }
+
+        @Override
+        protected Choice<AbilityType> candidate(AbilityType ability, List<Target> targets, double nearestDistance, int now) {
+            // Cover can consume a Cleave draw. Check sight only after selecting the attack.
+            var weight = switch (ability) {
+                case GLACIAL_SLAM -> {
+                    if (nearestDistance < SLAM_MINIMUM_RANGE || nearestDistance > SLAM_MAXIMUM_RANGE) yield 0.0;
+                    var value = 2.7 + (nearestDistance > 10.0 ? 1.6 : 0.0);
+                    if (shieldBlocks() >= 2) value += 1.5;
+                    if (isBeingKited()) value += 2.3;
+                    yield value;
+                }
+                case GLACIAL_CLEAVE -> {
+                    if (nearestDistance < CLEAVE_MINIMUM_RANGE || nearestDistance > CLEAVE_MAXIMUM_RANGE) yield 0.0;
+                    var value = 2.6;
+                    if (projectileHits() >= 2) value += 1.7;
+                    if (isBeingKited()) value += 1.8;
+                    yield value;
+                }
+                case FROST_BREAKER -> {
+                    if (nearestDistance > BREAKER_MAXIMUM_RANGE) yield 0.0;
+                    yield shieldBlocks() >= 2 ? 4.9 : 2.9;
+                }
+                case PERMAFROST_EXECUTION -> {
+                    if (phase != 3 || nearestDistance < EXECUTION_MINIMUM_RANGE
+                            || nearestDistance > EXECUTION_MAXIMUM_RANGE) yield 0.0;
+                    var frostedCount = targets.stream().filter(candidate -> frosted.test(candidate.player())).count();
+                    yield 2.8 + frostedCount * 2.4;
+                }
+            };
+            if (weight <= 0) return null;
+            if (wasLastSpecial(ability)) {
+                weight *= switch (ability) {
+                    case GLACIAL_SLAM, GLACIAL_CLEAVE -> 0.25;
+                    case FROST_BREAKER -> 0.2;
+                    case PERMAFROST_EXECUTION -> 0.15;
+                };
+            }
+            return new Choice<>(ability, weight);
+        }
+
+        @Override
+        protected void notice(Player target, int delayTicks) {
+            notice.accept(target, delayTicks);
+        }
+
+        @Override
+        protected int start(AbilityType ability, Player target, int combatantCount) {
+            if (!cast.test(ability, target)) return 0;
+            return switch (ability) {
+                case GLACIAL_SLAM -> switch (phase) {
+                    case 1 -> COOLDOWN_SLAM_PHASE_ONE;
+                    case 2 -> COOLDOWN_SLAM_PHASE_TWO;
+                    default -> COOLDOWN_SLAM_PHASE_THREE;
+                };
+                case GLACIAL_CLEAVE -> switch (phase) {
+                    case 1 -> COOLDOWN_CLEAVE_PHASE_ONE;
+                    case 2 -> COOLDOWN_CLEAVE_PHASE_TWO;
+                    default -> COOLDOWN_CLEAVE_PHASE_THREE;
+                };
+                case FROST_BREAKER -> switch (phase) {
+                    case 1 -> COOLDOWN_BREAKER_PHASE_ONE;
+                    case 2 -> COOLDOWN_BREAKER_PHASE_TWO;
+                    default -> COOLDOWN_BREAKER_PHASE_THREE;
+                };
+                case PERMAFROST_EXECUTION -> COOLDOWN_EXECUTION_PHASE_THREE;
+            };
+        }
+
+        void finishSlam(int now) {
+            if (phase >= 2 && isReady(AbilityType.FROST_BREAKER, now)) {
+                queueCombo(AbilityType.FROST_BREAKER, now, 18);
+            } else {
+                recoverUntil(now + RECOVERY_BREATHER_TICKS);
+            }
+        }
     }
 
     private boolean executeGlacialSlam(Player initialTarget) {
         if (isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.GLACIAL_SLAM, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -573,7 +537,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         var initialLanding = resolveSlamLanding(world, startLocation,
                 startLocation.clone().add(initialDirection.clone().multiply(initialDistance)));
         var maximumClearance = SLAM_DESIRED_APEX + 2.0;
-        var maxSteer = currentPhase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
+        var maxSteer = combat.phase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
 
         var startYawDegrees = directionToYawDegrees(initialDirection);
         entity.setRotation(startYawDegrees, 0f);
@@ -767,7 +731,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         player.setVelocity(away.multiply(1.08).setY(0.42));
                     }
 
-                    if (currentPhase >= 3) {
+                    if (combat.phase >= 3) {
                         var forward = new Vector(-Math.sin(yawRadians), 0, Math.cos(yawRadians));
                         var fissureTarget = findNearestCombatant(SLAM_FISSURE_LENGTH + 4.0);
                         var fissureDirection = fissureTarget != null
@@ -823,11 +787,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
                     var currentTick = entity.getTicksLived();
-                    if (currentPhase >= 2 && isReady(AbilityType.FROST_BREAKER, currentTick)) {
-                        queueCombo(AbilityType.FROST_BREAKER, currentTick, 18);
-                    } else {
-                        nextDecisionTick = currentTick + RECOVERY_BREATHER_TICKS;
-                    }
+                    combat.finishSlam(currentTick);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -888,13 +848,12 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         if (isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.GLACIAL_CLEAVE, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
         var initialDirection = horizontalDirectionTo(entity.getLocation(), target.getLocation());
         var initialYawDegrees = directionToYawDegrees(initialDirection);
-        var maxSteer = currentPhase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
+        var maxSteer = combat.phase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
         entity.setRotation(initialYawDegrees, 0f);
 
         var blade = spawnHandBlade(initialYawDegrees);
@@ -1007,7 +966,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 releaseBladeToMainHand(blade, handCatch);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -1108,13 +1067,12 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         if (isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.FROST_BREAKER, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
         var initialDirection = horizontalDirectionTo(entity.getLocation(), target.getLocation());
         var initialYawDegrees = directionToYawDegrees(initialDirection);
-        var maxSteer = currentPhase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
+        var maxSteer = combat.phase >= 3 ? STEER_RADIANS_ENRAGED : STEER_RADIANS_STANDARD;
         entity.setRotation(initialYawDegrees, 0f);
         var blade = spawnHandBlade(initialYawDegrees);
         world.playSound(entity.getLocation(), Sound.ITEM_ARMOR_EQUIP_NETHERITE, 1.4f, 0.6f);
@@ -1329,7 +1287,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 releaseBladeToMainHand(blade, handCatch);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -1376,10 +1334,9 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     }
 
     private boolean executePermafrostExecution(Player target) {
-        if (currentPhase != 3 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
+        if (combat.phase != 3 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.PERMAFROST_EXECUTION, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -1620,7 +1577,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 releaseBladeToMainHand(blade, handCatch);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -1639,16 +1596,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
         var isEnrage = healthThreshold <= 0.34;
         var glowColor = isEnrage ? PALE_CYAN : GLACIER_BLUE;
-        currentPhase = isEnrage ? 3 : 2;
-        queuedCombo = AbilityType.NONE;
-        pendingSpecialAfterNotice = AbilityType.NONE;
-        noticedTargetId = null;
-        noticeUntilTick = 0;
-        resetKiteTracking();
-        recentProjectileHitTicks.clear();
-        recentShieldBlockTicks.clear();
+        combat.enterPhase(isEnrage ? 3 : 2);
         recentMeleeHitTicks.clear();
-        abilityReadyTick.clear();
 
         if (entity instanceof Mob mob) {
             mob.setAI(false);
@@ -1876,7 +1825,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 if (isAlive()) {
                     if (ticks < totalTicks) entity.setRotation(yawDegrees, 0f);
                     var currentTick = entity.getTicksLived();
-                    nextDecisionTick = currentTick + 12;
+                    combat.recoverUntil(currentTick + 12);
                     nextMeleeTick = currentTick + 12;
                 }
                 setPerformingAbility(false);
@@ -1933,14 +1882,13 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             var world = entity.getWorld();
 
             if (damageByEntity.getDamager() instanceof Projectile projectile) {
-                recentProjectileHitTicks.addLast(currentTick);
-                pruneMemoryQueues(currentTick);
-                if (projectile.getShooter() instanceof Player shooter && isCombatPlayer(shooter)) {
-                    recordGrudge(shooter, currentTick);
+                combat.recordProjectileHit(currentTick);
+                if (projectile.getShooter() instanceof Player shooter && KnightCombat.isCombatPlayer(shooter)) {
+                    combat.recordGrudge(shooter, currentTick);
                 }
                 event.setDamage(event.getDamage() * PROJECTILE_DAMAGE_MULTIPLIER);
             } else if (damageByEntity.getDamager() instanceof Player attacker) {
-                recordGrudge(attacker, currentTick);
+                combat.recordGrudge(attacker, currentTick);
                 if (staggered) {
                     event.setDamage(event.getDamage() * 1.25);
                     world.playSound(center, Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.0f, 0.9f);
@@ -1950,7 +1898,9 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                     world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 6, 0.3, 0.3, 0.3, 0, CYAN_WHITE_DUST);
                 } else if (!isPerformingAbility()) {
                     recentMeleeHitTicks.addLast(currentTick);
-                    pruneMemoryQueues(currentTick);
+                    while (currentTick - recentMeleeHitTicks.getFirst() > MELEE_SPAM_WINDOW_TICKS) {
+                        recentMeleeHitTicks.removeFirst();
+                    }
                     if (recentMeleeHitTicks.size() >= MELEE_SPAM_PARRY_THRESHOLD && currentTick >= parryReadyTick) {
                         recentMeleeHitTicks.clear();
                         var nearbyCount = getCombatantsInRange(SLAM_MAXIMUM_RANGE).size();
@@ -2036,7 +1986,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
     private void dealHeavyFrostHit(Player target, double baseDamage, int frostDurationTicks, int freezeTicks, boolean respectShield) {
         if (respectShield && target.isBlocking()) {
-            recentShieldBlockTicks.addLast(entity.getTicksLived());
+            combat.recordShieldBlock(entity.getTicksLived());
             target.damage(baseDamage, entity);
             return;
         }
@@ -2064,7 +2014,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             if (sweep.hitIds().contains(player.getUniqueId())) continue;
             if (distanceSquaredToPlayerCapsule(start, end, player) > radiusSquared) continue;
             sweep.hitIds().add(player.getUniqueId());
-            if (player.isBlocking()) recentShieldBlockTicks.addLast(entity.getTicksLived());
+            if (player.isBlocking()) combat.recordShieldBlock(entity.getTicksLived());
             disableShieldIfBlocking(player, sweep.shieldCooldownTicks());
             dealHeavyFrostHit(player, sweep.damage(), 65, 100, false);
         }
@@ -2357,58 +2307,6 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         return grip;
     }
 
-    private void recordGrudge(Player attacker, int currentTick) {
-        lastAttackerId = attacker.getUniqueId();
-        lastAttackerTick = currentTick;
-    }
-
-    private boolean isGrudgeTarget(Player player, int currentTick) {
-        return lastAttackerId != null
-                && lastAttackerId.equals(player.getUniqueId())
-                && currentTick - lastAttackerTick <= GRUDGE_MEMORY_TICKS;
-    }
-
-    private void pruneMemoryQueues(int currentTick) {
-        while (!recentProjectileHitTicks.isEmpty() && currentTick - recentProjectileHitTicks.peekFirst() > PROJECTILE_MEMORY_TICKS) {
-            recentProjectileHitTicks.pollFirst();
-        }
-        while (!recentShieldBlockTicks.isEmpty() && currentTick - recentShieldBlockTicks.peekFirst() > SHIELD_BLOCK_MEMORY_TICKS) {
-            recentShieldBlockTicks.pollFirst();
-        }
-        while (!recentMeleeHitTicks.isEmpty() && currentTick - recentMeleeHitTicks.peekFirst() > MELEE_SPAM_WINDOW_TICKS) {
-            recentMeleeHitTicks.pollFirst();
-        }
-        shatterGraceUntilTick.values().removeIf(expiry -> currentTick >= expiry);
-    }
-
-    private void updateKiteTracking(Player target, double currentDistance, int currentTick) {
-        if (!target.getUniqueId().equals(lastTrackedTargetId)) {
-            lastTrackedTargetId = target.getUniqueId();
-            lastTrackedDistance = currentDistance;
-            kiteDistanceGain = 0.0;
-            return;
-        }
-        if (currentTick - kiteLastGainTick > KITE_MEMORY_TICKS) {
-            kiteDistanceGain = 0.0;
-        }
-        var delta = currentDistance - lastTrackedDistance;
-        if (currentDistance > MELEE_RANGE && delta > 0.25) {
-            kiteDistanceGain += delta;
-            kiteLastGainTick = currentTick;
-            if (kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD) {
-                nextDecisionTick = Math.min(nextDecisionTick, currentTick + 6);
-            }
-        }
-        lastTrackedDistance = currentDistance;
-    }
-
-    private void resetKiteTracking() {
-        lastTrackedTargetId = null;
-        lastTrackedDistance = 0.0;
-        kiteDistanceGain = 0.0;
-        kiteLastGainTick = -100;
-    }
-
     private void trackTask(BukkitRunnable runnable, long delayTicks, long periodTicks) {
         activeTasks.add(runnable);
         runnable.runTaskTimer(BlightedSMP.getInstance(), delayTicks, periodTicks);
@@ -2442,7 +2340,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static List<Player> getCombatantsInRange(Location origin, double range) {
         var combatants = new ArrayList<Player>();
         for (var nearby : origin.getWorld().getNearbyEntities(origin, range, range, range)) {
-            if (nearby instanceof Player player && isCombatPlayer(player)
+            if (nearby instanceof Player player && KnightCombat.isCombatPlayer(player)
                     && player.getLocation().distanceSquared(origin) <= range * range) {
                 combatants.add(player);
             }
@@ -2644,10 +2542,5 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                 world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, options);
             }
         }
-    }
-
-    private static boolean isCombatPlayer(Player player) {
-        var mode = player.getGameMode();
-        return !player.isDead() && (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE);
     }
 }

@@ -1,6 +1,7 @@
 package fr.moussax.blightedSMP.content.bosses;
 
 import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.content.bosses.KnightCombat.Target;
 import fr.moussax.blightedSMP.content.utils.ai.CelestialKnightAI;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
@@ -20,13 +21,15 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.*;
+import java.util.function.BiPredicate;
+import java.util.function.ObjIntConsumer;
+import java.util.function.Predicate;
 
 @EntityImmunities({DamageType.FALL, DamageType.MACE, DamageType.FIRE})
 @EntityResistance(type = DamageType.MAGIC, percent = 60.0)
 public final class AstralRemnantKnight extends BlightedEntity {
 
-    private enum AbilityType {
-        NONE,
+    enum AbilityType {
         CELESTIAL_RUSH,
         ASTRAL_BEAM,
         SUPER_NOVA,
@@ -59,8 +62,6 @@ public final class AstralRemnantKnight extends BlightedEntity {
     private static final double MELEE_RANGE = 3.8;
 
     private static final long AI_TICK_INTERVAL_TICKS = 5L;
-    private static final int PROJECTILE_MEMORY_TICKS = 60;
-    private static final int SHIELD_BLOCK_MEMORY_TICKS = 80;
     private static final int MELEE_SPAM_WINDOW_TICKS = 20;
     private static final int MELEE_SPAM_PARRY_THRESHOLD = 3;
     private static final int PARRY_GUARD_TICKS = 8;
@@ -68,12 +69,9 @@ public final class AstralRemnantKnight extends BlightedEntity {
     private static final int PARRY_COOLDOWN_MIN_TICKS = 30;
     private static final double PARRY_SHOVE_RADIUS = 4.5;
     private static final double PARRY_DAMAGE_MULTIPLIER = 0.45;
-    private static final int GRUDGE_MEMORY_TICKS = 80;
-    private static final int KITE_MEMORY_TICKS = 40;
-    private static final double KITE_DISTANCE_GAIN_THRESHOLD = 2.2;
     private static final int TARGET_NOTICE_TICKS = 4;
     private static final double STRAFE_STEP_SPEED = 0.30;
-    private static final int CLOSE_PRESSURE_RADIUS_SQUARED = 5 * 5;
+    private static final int CLOSE_PRESSURE_RADIUS = 5;
     private static final int CLOSE_PRESSURE_VORTEX_TICKS = 55;
     private static final int GLOBAL_COOLDOWN_PHASE_ONE_TICKS = 24;
     private static final int GLOBAL_COOLDOWN_PHASE_TWO_TICKS = 18;
@@ -139,33 +137,17 @@ public final class AstralRemnantKnight extends BlightedEntity {
     private static final double PROJECTILE_DAMAGE_MULTIPLIER = 0.65;
 
     private final List<BukkitRunnable> activeTasks = new ArrayList<>();
-    private final EnumMap<AbilityType, Integer> abilityReadyTick = new EnumMap<>(AbilityType.class);
-    private final Deque<Integer> recentProjectileHitTicks = new ArrayDeque<>();
-    private final Deque<Integer> recentShieldBlockTicks = new ArrayDeque<>();
+    private final AstralCombat combat = new AstralCombat(
+            this::hasLineOfSight, AstralRemnantKnight::isUsingRangedWeapon, this::notice, this::dispatchSpecial);
     private final Deque<Integer> recentMeleeHitTicks = new ArrayDeque<>();
 
-    private int currentPhase = 1;
     private boolean deflectingProjectiles = false;
     private boolean transitionInProgress = false;
     private boolean shieldBrokenDuringRush = false;
 
-    private int nextDecisionTick = 0;
     private int nextMeleeTick = 0;
     private int parryActiveUntilTick = 0;
     private int parryReadyTick = 0;
-    private int closePressureTicks = 0;
-    private UUID lastAttackerId = null;
-    private int lastAttackerTick = -100;
-    private UUID lastTrackedTargetId = null;
-    private double lastTrackedDistance = 0.0;
-    private double kiteDistanceGain = 0.0;
-    private int kiteLastGainTick = -100;
-    private UUID noticedTargetId = null;
-    private int noticeUntilTick = 0;
-    private AbilityType pendingSpecialAfterNotice = AbilityType.NONE;
-    private AbilityType lastSpecial = AbilityType.NONE;
-    private AbilityType queuedCombo = AbilityType.NONE;
-    private int comboExpiresTick = 0;
     private int strafeSign = 1;
     private int lastStrafeFlipTick = 0;
 
@@ -199,6 +181,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
     }
 
     private void stopCombat() {
+        combat.resetForTransition();
         cancelActiveAbilities();
         if (isAlive() && entity instanceof Mob mob) {
             mob.setAI(true);
@@ -209,7 +192,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
     @Override
     protected void onDefineBehavior() {
         registerPhase(1.0, () -> {
-            currentPhase = 1;
+            combat.enterPhase(1);
             clearAstralForm();
             setHeldBlock(Material.BEACON);
             addPhaseAbility(10L, AI_TICK_INTERVAL_TICKS, this::tickCombatAI);
@@ -253,11 +236,11 @@ public final class AstralRemnantKnight extends BlightedEntity {
         if (!isAlive()) return;
         var world = entity.getWorld();
         var center = entity.getLocation().add(0, BOSS_HEIGHT * 0.52, 0);
-        world.spawnParticle(Particle.DUST, center, currentPhase == 1 ? 2 : 3, 0.45, 0.75, 0.45, 0, VOID_DUST);
-        if (currentPhase >= 2) {
+        world.spawnParticle(Particle.DUST, center, combat.phase == 1 ? 2 : 3, 0.45, 0.75, 0.45, 0, VOID_DUST);
+        if (combat.phase >= 2) {
             world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 2, 0.55, 0.75, 0.55, 0, WHITE_PINK_DUST);
         }
-        if (currentPhase == 3) {
+        if (combat.phase == 3) {
             world.spawnParticle(Particle.END_ROD, center, 1, 0.5, 0.85, 0.5, 0.015);
         }
     }
@@ -266,52 +249,25 @@ public final class AstralRemnantKnight extends BlightedEntity {
         if (!isAlive() || isPerformingAbility() || transitionInProgress) return;
 
         var now = entity.getTicksLived();
-        pruneMemoryQueues(now);
+        if (combat.handleNotice(now, this::nearbyTargets)) return;
 
-        if (pendingSpecialAfterNotice != AbilityType.NONE) {
-            if (now < noticeUntilTick) return;
-            var pending = pendingSpecialAfterNotice;
-            pendingSpecialAfterNotice = AbilityType.NONE;
-            noticeUntilTick = 0;
-            var target = noticedTargetId != null ? Bukkit.getPlayer(noticedTargetId) : null;
-            if (target != null && isReady(pending, now) && isCombatPlayer(target)
-                    && target.getWorld().equals(entity.getWorld())) {
-                dispatchSpecial(pending, target);
-            } else {
-                noticedTargetId = null;
-            }
+        var combatants = nearbyTargets();
+        var closest = combatants.stream().min(Comparator.comparingDouble(Target::distance)).orElse(null);
+        if (closest == null) {
+            combat.clearTargets();
             return;
         }
 
-        var origin = entity.getLocation();
-        var combatants = getCombatantsInRange(RUSH_MAXIMUM_RANGE + 4.0);
-        var nearest = combatants.stream()
-                .min(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)))
-                .orElse(null);
-        if (nearest == null) {
-            closePressureTicks = 0;
-            noticedTargetId = null;
-            resetKiteTracking();
-            return;
-        }
+        var nearest = closest.player();
+        var nearestDistance = closest.distance();
+        combat.updateKiteTracking(closest, now, MELEE_RANGE);
 
-        var nearestDistanceSquared = nearest.getLocation().distanceSquared(origin);
-        var nearestDistance = Math.sqrt(nearestDistanceSquared);
-        updateKiteTracking(nearest, nearestDistance, now);
-
-        var closeCount = combatants.stream()
-                .filter(player -> player.getLocation().distanceSquared(origin) <= CLOSE_PRESSURE_RADIUS_SQUARED)
-                .count();
-        var pressureThreshold = Math.max(1, (combatants.size() + 1) / 2);
-        if (closeCount >= pressureThreshold) {
-            closePressureTicks += (int) AI_TICK_INTERVAL_TICKS;
-        } else {
-            closePressureTicks = Math.max(0, closePressureTicks - (int) AI_TICK_INTERVAL_TICKS);
-        }
+        var closeCount = combatants.stream().filter(target -> target.distance() <= CLOSE_PRESSURE_RADIUS).count();
+        combat.trackClosePressure(closeCount, combatants.size());
 
         if (shieldBrokenDuringRush) {
             shieldBrokenDuringRush = false;
-            if (nearestDistanceSquared <= (MELEE_RANGE + 1.0) * (MELEE_RANGE + 1.0) && hasLineOfSight(nearest)) {
+            if (nearestDistance <= MELEE_RANGE + 1.0 && hasLineOfSight(nearest)) {
                 faceBossToward(nearest.getLocation());
                 if (entity instanceof Mob mob) mob.swingMainHand();
                 nearest.damage(MELEE_DAMAGE + 4.0, entity);
@@ -322,30 +278,18 @@ public final class AstralRemnantKnight extends BlightedEntity {
             }
         }
 
-        if (queuedCombo != AbilityType.NONE) {
-            if (now > comboExpiresTick) {
-                queuedCombo = AbilityType.NONE;
-            } else if (now >= nextDecisionTick && isReady(queuedCombo, now) && tryStartSpecial(queuedCombo, now)) {
-                queuedCombo = AbilityType.NONE;
-                return;
-            }
-        }
-
-        if (now >= nextDecisionTick) {
-            var chosen = chooseNextSpecial(now, nearestDistance);
-            if (chosen != AbilityType.NONE && tryStartSpecial(chosen, now)) return;
-        }
+        if (combat.trySpecial(now, combatants, nearestDistance)) return;
 
         if (nearestDistance > MELEE_RANGE && isUsingRangedWeapon(nearest) && hasLineOfSight(nearest)) {
             applyBowApproachStrafe(nearest, now);
         }
 
-        if (nearestDistanceSquared <= MELEE_RANGE * MELEE_RANGE && now >= nextMeleeTick && hasLineOfSight(nearest)) {
+        if (nearestDistance <= MELEE_RANGE && now >= nextMeleeTick && hasLineOfSight(nearest)) {
+            var origin = entity.getLocation();
             faceBossToward(nearest.getLocation());
             if (entity instanceof Mob mob) mob.swingMainHand();
             if (nearest.isBlocking()) {
-                recentShieldBlockTicks.addLast(now);
-                pruneMemoryQueues(now);
+                combat.recordShieldBlock(now);
             }
             var shouldShove = closeCount >= 2;
             if (shouldShove) disableShieldIfBlocking(nearest, 35);
@@ -356,99 +300,17 @@ public final class AstralRemnantKnight extends BlightedEntity {
             }
             var hitLocation = nearest.getLocation().add(0, 1.1, 0);
             entity.getWorld().spawnParticle(Particle.DUST_COLOR_TRANSITION, hitLocation, 6, 0.25, 0.25, 0.25, 0, WHITE_PINK_DUST);
-            nextMeleeTick = now + (currentPhase >= 3 ? 14 : 18);
+            nextMeleeTick = now + (combat.phase >= 3 ? 14 : 18);
         }
     }
 
-    private boolean tryStartSpecial(AbilityType chosen, int now) {
-        var target = resolveSpecialTarget(chosen);
-        if (target == null) return false;
-        if (!target.getUniqueId().equals(noticedTargetId)) {
-            noticedTargetId = target.getUniqueId();
-            pendingSpecialAfterNotice = chosen;
-            noticeUntilTick = now + TARGET_NOTICE_TICKS;
-            faceBossToward(target.getLocation());
-            addPhaseDelayedAction(TARGET_NOTICE_TICKS, this::tickCombatAI);
-            return true;
-        }
-        return dispatchSpecial(chosen, target);
+    private List<Target> nearbyTargets() {
+        return KnightCombat.nearbyTargets(entity.getLocation(), BEAM_MAXIMUM_RANGE);
     }
 
-    private Player resolveSpecialTarget(AbilityType type) {
-        var origin = entity.getLocation();
-        var now = entity.getTicksLived();
-        return switch (type) {
-            case CELESTIAL_RUSH -> getCombatantsInRange(RUSH_MAXIMUM_RANGE).stream()
-                    .filter(player -> player.getLocation().distanceSquared(origin) >= RUSH_MINIMUM_RANGE * RUSH_MINIMUM_RANGE)
-                    .min(Comparator.comparingDouble(player -> player.getLocation().distance(origin) - (isGrudgeTarget(player, now) ? 4.5 : 0.0)))
-                    .orElse(null);
-            case ASTRAL_BEAM -> getCombatantsInRange(BEAM_MAXIMUM_RANGE).stream()
-                    .filter(player -> player.getLocation().distanceSquared(origin) >= BEAM_MINIMUM_RANGE * BEAM_MINIMUM_RANGE)
-                    .filter(this::hasLineOfSight)
-                    .max(Comparator.comparingDouble(player -> player.getLocation().distance(origin)
-                            + (isUsingRangedWeapon(player) ? 7.0 : 0.0)
-                            + (isGrudgeTarget(player, now) ? 5.0 : 0.0)))
-                    .orElse(null);
-            case SUPER_NOVA, CELESTIAL_VORTEX -> findNearestCombatant(VORTEX_TRIGGER_RANGE);
-            case NONE -> null;
-        };
-    }
-
-    private AbilityType chooseNextSpecial(int now, double distance) {
-        var projectileHits = recentProjectileHitTicks.size();
-        var shieldBlocks = recentShieldBlockTicks.size();
-        var isBeingKited = kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD
-                && now - kiteLastGainTick <= KITE_MEMORY_TICKS;
-
-        var vortexReady = currentPhase >= 3 && isReady(AbilityType.CELESTIAL_VORTEX, now)
-                && distance <= VORTEX_TRIGGER_RANGE;
-        if (vortexReady && (closePressureTicks >= CLOSE_PRESSURE_VORTEX_TICKS || projectileHits >= 3)) {
-            closePressureTicks = 0;
-            return AbilityType.CELESTIAL_VORTEX;
-        }
-
-        var candidates = new EnumMap<AbilityType, Double>(AbilityType.class);
-
-        if (isReady(AbilityType.CELESTIAL_RUSH, now) && distance >= RUSH_MINIMUM_RANGE && distance <= RUSH_MAXIMUM_RANGE) {
-            var weight = 2.8 + (distance > 10.0 ? 1.5 : 0.0);
-            if (shieldBlocks >= 2) weight += 1.8;
-            if (isBeingKited) weight += 2.0;
-            if (lastSpecial == AbilityType.CELESTIAL_RUSH) weight *= 0.25;
-            candidates.put(AbilityType.CELESTIAL_RUSH, weight);
-        }
-
-        if (isReady(AbilityType.ASTRAL_BEAM, now) && distance >= BEAM_MINIMUM_RANGE && distance <= BEAM_MAXIMUM_RANGE) {
-            var weight = 2.4;
-            if (projectileHits >= 2) weight += 2.0;
-            if (isBeingKited) weight += 2.0;
-            if (lastSpecial == AbilityType.ASTRAL_BEAM) weight *= 0.25;
-            candidates.put(AbilityType.ASTRAL_BEAM, weight);
-        }
-
-        if (currentPhase >= 2 && isReady(AbilityType.SUPER_NOVA, now) && distance <= NOVA_MAXIMUM_RADIUS) {
-            var weight = 2.2;
-            if (getCombatantsInRange(NOVA_MAXIMUM_RADIUS).size() >= 2) weight += 1.5;
-            if (lastSpecial == AbilityType.SUPER_NOVA) weight *= 0.2;
-            candidates.put(AbilityType.SUPER_NOVA, weight);
-        }
-
-        if (vortexReady) {
-            var weight = 2.6;
-            if (lastSpecial == AbilityType.CELESTIAL_VORTEX) weight *= 0.2;
-            candidates.put(AbilityType.CELESTIAL_VORTEX, weight);
-        }
-
-        if (candidates.isEmpty()) return AbilityType.NONE;
-
-        var totalWeight = 0.0;
-        for (var value : candidates.values()) totalWeight += value;
-        var roll = Math.random() * totalWeight;
-        var cumulative = 0.0;
-        for (var entry : candidates.entrySet()) {
-            cumulative += entry.getValue();
-            if (roll <= cumulative) return entry.getKey();
-        }
-        return AbilityType.NONE;
+    private void notice(Player target, int delayTicks) {
+        faceBossToward(target.getLocation());
+        addPhaseDelayedAction(delayTicks, this::tickCombatAI);
     }
 
     private boolean dispatchSpecial(AbilityType type, Player target) {
@@ -457,80 +319,162 @@ public final class AstralRemnantKnight extends BlightedEntity {
             case ASTRAL_BEAM -> executeAstralBeam(target);
             case SUPER_NOVA -> executeSuperNova();
             case CELESTIAL_VORTEX -> executeCelestialVortex();
-            default -> false;
         };
     }
 
-    private boolean isReady(AbilityType type, int now) {
-        return now >= abilityReadyTick.getOrDefault(type, 0);
-    }
+    static final class AstralCombat extends KnightCombat<AbilityType> {
+        private final Predicate<Player> lineOfSight;
+        private final Predicate<Player> rangedWeapon;
+        private final ObjIntConsumer<Player> notice;
+        private final BiPredicate<AbilityType, Player> cast;
+        private int phase = 1;
+        private int closePressureTicks;
 
-    private void recordSpecialUsed(AbilityType type, int now) {
-        resetKiteTracking();
-        lastSpecial = type;
-        var combatantCount = getCombatantsInRange(BEAM_MAXIMUM_RANGE).size();
-        var cooldown = switch (type) {
-            case CELESTIAL_RUSH ->
-                    currentPhase == 1 ? COOLDOWN_RUSH_PHASE_ONE : currentPhase == 2 ? COOLDOWN_RUSH_PHASE_TWO : COOLDOWN_RUSH_PHASE_THREE;
-            case ASTRAL_BEAM ->
-                    currentPhase == 1 ? COOLDOWN_BEAM_PHASE_ONE : currentPhase == 2 ? COOLDOWN_BEAM_PHASE_TWO : COOLDOWN_BEAM_PHASE_THREE;
-            case SUPER_NOVA -> currentPhase == 2 ? COOLDOWN_NOVA_PHASE_TWO : COOLDOWN_NOVA_PHASE_THREE;
-            case CELESTIAL_VORTEX -> combatantCount >= 3
-                    ? COOLDOWN_VORTEX_PHASE_THREE_GROUP
-                    : combatantCount == 2 ? COOLDOWN_VORTEX_PHASE_THREE_DUO : COOLDOWN_VORTEX_PHASE_THREE_SOLO;
-            default -> 40;
-        };
-        abilityReadyTick.put(type, now + cooldown);
-    }
+        AstralCombat(Predicate<Player> lineOfSight, Predicate<Player> rangedWeapon,
+                     ObjIntConsumer<Player> notice, BiPredicate<AbilityType, Player> cast) {
+            super(AbilityType.class, TARGET_NOTICE_TICKS, COMBO_WINDOW_TICKS);
+            this.lineOfSight = lineOfSight;
+            this.rangedWeapon = rangedWeapon;
+            this.notice = notice;
+            this.cast = cast;
+        }
 
-    private int currentGlobalRecoveryTicks() {
-        return currentPhase == 1 ? GLOBAL_COOLDOWN_PHASE_ONE_TICKS : currentPhase == 2 ? GLOBAL_COOLDOWN_PHASE_TWO_TICKS : GLOBAL_COOLDOWN_PHASE_THREE_TICKS;
-    }
+        void enterPhase(int phase) {
+            resetForTransitionKeepingLastSpecial();
+            this.phase = phase;
+        }
 
-    private void queueCombo(AbilityType next, int now, int recoveryTicks) {
-        queuedCombo = next;
-        comboExpiresTick = now + COMBO_WINDOW_TICKS;
-        nextDecisionTick = now + recoveryTicks;
-    }
+        @Override
+        void clearTargets() {
+            super.clearTargets();
+            closePressureTicks = 0;
+        }
 
-    private void pruneMemoryQueues(int now) {
-        while (!recentProjectileHitTicks.isEmpty() && now - recentProjectileHitTicks.peekFirst() > PROJECTILE_MEMORY_TICKS) {
-            recentProjectileHitTicks.pollFirst();
-        }
-        while (!recentShieldBlockTicks.isEmpty() && now - recentShieldBlockTicks.peekFirst() > SHIELD_BLOCK_MEMORY_TICKS) {
-            recentShieldBlockTicks.pollFirst();
-        }
-        while (!recentMeleeHitTicks.isEmpty() && now - recentMeleeHitTicks.peekFirst() > MELEE_SPAM_WINDOW_TICKS) {
-            recentMeleeHitTicks.pollFirst();
-        }
-    }
-
-    private void updateKiteTracking(Player target, double currentDistance, int now) {
-        if (!target.getUniqueId().equals(lastTrackedTargetId)) {
-            lastTrackedTargetId = target.getUniqueId();
-            lastTrackedDistance = currentDistance;
-            kiteDistanceGain = 0.0;
-            return;
-        }
-        if (now - kiteLastGainTick > KITE_MEMORY_TICKS) {
-            kiteDistanceGain = 0.0;
-        }
-        var delta = currentDistance - lastTrackedDistance;
-        if (currentDistance > MELEE_RANGE && delta > 0.25) {
-            kiteDistanceGain += delta;
-            kiteLastGainTick = now;
-            if (kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD) {
-                nextDecisionTick = Math.min(nextDecisionTick, now + 6);
+        void trackClosePressure(long closeCount, int combatantCount) {
+            if (closeCount >= (combatantCount + 1) / 2) {
+                closePressureTicks += (int) AI_TICK_INTERVAL_TICKS;
+            } else {
+                closePressureTicks = Math.max(0, closePressureTicks - (int) AI_TICK_INTERVAL_TICKS);
             }
         }
-        lastTrackedDistance = currentDistance;
-    }
 
-    private void resetKiteTracking() {
-        lastTrackedTargetId = null;
-        lastTrackedDistance = 0.0;
-        kiteDistanceGain = 0.0;
-        kiteLastGainTick = -100;
+        @Override
+        protected boolean isEligible(AbilityType ability, Target target) {
+            var distance = target.distance();
+            return switch (ability) {
+                case CELESTIAL_RUSH -> distance >= RUSH_MINIMUM_RANGE && distance <= RUSH_MAXIMUM_RANGE;
+                case ASTRAL_BEAM -> distance >= BEAM_MINIMUM_RANGE && distance <= BEAM_MAXIMUM_RANGE
+                        && lineOfSight.test(target.player());
+                case SUPER_NOVA -> phase >= 2 && distance <= NOVA_MAXIMUM_RADIUS;
+                case CELESTIAL_VORTEX -> phase == 3 && distance <= VORTEX_TRIGGER_RANGE;
+            };
+        }
+
+        @Override
+        protected double targetScore(AbilityType ability, Target target, int now) {
+            var distance = target.distance();
+            var grudge = isGrudgeTarget(target.player(), now);
+            return switch (ability) {
+                case CELESTIAL_RUSH -> (grudge ? 4.5 : 0.0) - distance;
+                case ASTRAL_BEAM -> distance + (rangedWeapon.test(target.player()) ? 7.0 : 0.0) + (grudge ? 5.0 : 0.0);
+                case SUPER_NOVA, CELESTIAL_VORTEX -> -distance;
+            };
+        }
+
+        @Override
+        protected boolean hasPriority(AbilityType ability) {
+            return ability == AbilityType.CELESTIAL_VORTEX && phase == 3
+                    && (closePressureTicks >= CLOSE_PRESSURE_VORTEX_TICKS || projectileHits() >= 3);
+        }
+
+        @Override
+        protected Choice<AbilityType> candidate(AbilityType ability, List<Target> targets, double nearestDistance, int now) {
+            // Cover can consume a Beam draw. Check sight only after selecting the attack.
+            var weight = switch (ability) {
+                case CELESTIAL_RUSH -> {
+                    if (nearestDistance < RUSH_MINIMUM_RANGE || nearestDistance > RUSH_MAXIMUM_RANGE) yield 0.0;
+                    var value = 2.8 + (nearestDistance > 10.0 ? 1.5 : 0.0);
+                    if (shieldBlocks() >= 2) value += 1.8;
+                    if (isBeingKited()) value += 2.0;
+                    yield value;
+                }
+                case ASTRAL_BEAM -> {
+                    if (nearestDistance < BEAM_MINIMUM_RANGE || nearestDistance > BEAM_MAXIMUM_RANGE) yield 0.0;
+                    var value = 2.4;
+                    if (projectileHits() >= 2) value += 2.0;
+                    if (isBeingKited()) value += 2.0;
+                    yield value;
+                }
+                case SUPER_NOVA -> {
+                    if (phase < 2 || nearestDistance > NOVA_MAXIMUM_RADIUS) yield 0.0;
+                    yield targets.stream().filter(target -> target.distance() <= NOVA_MAXIMUM_RADIUS).count() >= 2
+                            ? 3.7 : 2.2;
+                }
+                case CELESTIAL_VORTEX -> phase == 3 && nearestDistance <= VORTEX_TRIGGER_RANGE ? 2.6 : 0.0;
+            };
+            if (weight <= 0) return null;
+            if (wasLastSpecial(ability)) {
+                weight *= switch (ability) {
+                    case CELESTIAL_RUSH, ASTRAL_BEAM -> 0.25;
+                    case SUPER_NOVA, CELESTIAL_VORTEX -> 0.2;
+                };
+            }
+            return new Choice<>(ability, weight);
+        }
+
+        @Override
+        protected void notice(Player target, int delayTicks) {
+            notice.accept(target, delayTicks);
+        }
+
+        @Override
+        protected int start(AbilityType ability, Player target, int combatantCount) {
+            if (!cast.test(ability, target)) return 0;
+            if (ability == AbilityType.CELESTIAL_VORTEX) closePressureTicks = 0;
+            return switch (ability) {
+                case CELESTIAL_RUSH -> switch (phase) {
+                    case 1 -> COOLDOWN_RUSH_PHASE_ONE;
+                    case 2 -> COOLDOWN_RUSH_PHASE_TWO;
+                    default -> COOLDOWN_RUSH_PHASE_THREE;
+                };
+                case ASTRAL_BEAM -> switch (phase) {
+                    case 1 -> COOLDOWN_BEAM_PHASE_ONE;
+                    case 2 -> COOLDOWN_BEAM_PHASE_TWO;
+                    default -> COOLDOWN_BEAM_PHASE_THREE;
+                };
+                case SUPER_NOVA -> phase == 2 ? COOLDOWN_NOVA_PHASE_TWO : COOLDOWN_NOVA_PHASE_THREE;
+                case CELESTIAL_VORTEX -> switch (combatantCount) {
+                    case 1 -> COOLDOWN_VORTEX_PHASE_THREE_SOLO;
+                    case 2 -> COOLDOWN_VORTEX_PHASE_THREE_DUO;
+                    default -> COOLDOWN_VORTEX_PHASE_THREE_GROUP;
+                };
+            };
+        }
+
+        void finishRush(int now, boolean hitAnything, boolean shieldBroken) {
+            if (shieldBroken) {
+                recoverUntil(now + 4);
+            } else if (phase == 3 && hitAnything && isReady(AbilityType.ASTRAL_BEAM, now)) {
+                queueCombo(AbilityType.ASTRAL_BEAM, now, 18);
+            } else {
+                recoverUntil(now + RECOVERY_BREATHER_TICKS);
+            }
+        }
+
+        void finishBeam(int now, boolean hitAnything) {
+            if (!hitAnything) {
+                recoverUntil(now + RECOVERY_BREATHER_TICKS);
+            } else if (isReady(AbilityType.CELESTIAL_RUSH, now)) {
+                queueCombo(AbilityType.CELESTIAL_RUSH, now, 16);
+            } else {
+                var recovery = switch (phase) {
+                    case 1 -> GLOBAL_COOLDOWN_PHASE_ONE_TICKS;
+                    case 2 -> GLOBAL_COOLDOWN_PHASE_TWO_TICKS;
+                    default -> GLOBAL_COOLDOWN_PHASE_THREE_TICKS;
+                };
+                recoverUntil(now + recovery);
+            }
+        }
     }
 
     private void applyBowApproachStrafe(Player target, int now) {
@@ -556,11 +500,10 @@ public final class AstralRemnantKnight extends BlightedEntity {
 
         setPerformingAbility(true);
         shieldBrokenDuringRush = false;
-        recordSpecialUsed(AbilityType.CELESTIAL_RUSH, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
-        var totalDashes = currentPhase == 1 ? 2 : 3;
+        var totalDashes = combat.phase == 1 ? 2 : 3;
 
         trackTask(new BukkitRunnable() {
             private int windupTick = 0;
@@ -679,7 +622,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
                     if (hitDuringDash.contains(player.getUniqueId())) continue;
                     hitAnything = true;
                     if (player.isBlocking()) {
-                        recentShieldBlockTicks.addLast(entity.getTicksLived());
+                        combat.recordShieldBlock(entity.getTicksLived());
                         if (isFinisher) shieldBrokenDuringRush = true;
                     }
                     if (isFinisher) disableShieldIfBlocking(player, shieldDisableTicks);
@@ -701,14 +644,8 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
                     var now = entity.getTicksLived();
-                    if (shieldBrokenDuringRush) {
-                        nextDecisionTick = now + 4;
-                        nextMeleeTick = now + 4;
-                    } else if (currentPhase == 3 && hitAnything && isReady(AbilityType.ASTRAL_BEAM, now)) {
-                        queueCombo(AbilityType.ASTRAL_BEAM, now, 18);
-                    } else {
-                        nextDecisionTick = now + RECOVERY_BREATHER_TICKS;
-                    }
+                    combat.finishRush(now, hitAnything, shieldBrokenDuringRush);
+                    if (shieldBrokenDuringRush) nextMeleeTick = now + 4;
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -718,7 +655,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
     }
 
     private boolean isRushTarget(Player target) {
-        return target != null && target.isOnline() && isCombatPlayer(target)
+        return target != null && target.isOnline() && KnightCombat.isCombatPlayer(target)
                 && target.getWorld().equals(entity.getWorld())
                 && target.getLocation().distanceSquared(entity.getLocation()) <= RUSH_MAXIMUM_RANGE * RUSH_MAXIMUM_RANGE;
     }
@@ -765,12 +702,11 @@ public final class AstralRemnantKnight extends BlightedEntity {
         if (isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.ASTRAL_BEAM, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
-        var lockDuration = currentPhase == 1 ? BEAM_LOCK_TICKS_PHASE_ONE : BEAM_LOCK_TICKS_LATER;
-        var sweepHalfAngle = currentPhase == 1 ? 0.0 : currentPhase == 2 ? BEAM_SWEEP_ANGLE_PHASE_TWO : BEAM_SWEEP_ANGLE_PHASE_THREE;
+        var lockDuration = combat.phase == 1 ? BEAM_LOCK_TICKS_PHASE_ONE : BEAM_LOCK_TICKS_LATER;
+        var sweepHalfAngle = combat.phase == 1 ? 0.0 : combat.phase == 2 ? BEAM_SWEEP_ANGLE_PHASE_TWO : BEAM_SWEEP_ANGLE_PHASE_THREE;
 
         trackTask(new BukkitRunnable() {
             private int tick = 0;
@@ -866,13 +802,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 if (isAlive()) {
                     var now = entity.getTicksLived();
                     entity.setRotation(entity.getLocation().getYaw(), 0f);
-                    if (hitPlayers.isEmpty()) {
-                        nextDecisionTick = now + RECOVERY_BREATHER_TICKS;
-                    } else if (isReady(AbilityType.CELESTIAL_RUSH, now)) {
-                        queueCombo(AbilityType.CELESTIAL_RUSH, now, 16);
-                    } else {
-                        nextDecisionTick = now + currentGlobalRecoveryTicks();
-                    }
+                    combat.finishBeam(now, !hitPlayers.isEmpty());
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -882,10 +812,9 @@ public final class AstralRemnantKnight extends BlightedEntity {
     }
 
     private boolean executeSuperNova() {
-        if (currentPhase < 2 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
+        if (combat.phase < 2 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
-        recordSpecialUsed(AbilityType.SUPER_NOVA, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -956,7 +885,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 activeTasks.remove(this);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -966,11 +895,10 @@ public final class AstralRemnantKnight extends BlightedEntity {
     }
 
     private boolean executeCelestialVortex() {
-        if (currentPhase != 3 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
+        if (combat.phase != 3 || isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
         deflectingProjectiles = true;
-        recordSpecialUsed(AbilityType.CELESTIAL_VORTEX, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -1086,7 +1014,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 deflectingProjectiles = false;
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -1104,17 +1032,8 @@ public final class AstralRemnantKnight extends BlightedEntity {
         setPerformingAbility(true);
 
         var isEnrage = healthThreshold <= 0.34;
-        currentPhase = isEnrage ? 3 : 2;
-        queuedCombo = AbilityType.NONE;
-        pendingSpecialAfterNotice = AbilityType.NONE;
-        noticedTargetId = null;
-        noticeUntilTick = 0;
-        resetKiteTracking();
-        closePressureTicks = 0;
-        recentProjectileHitTicks.clear();
-        recentShieldBlockTicks.clear();
+        combat.enterPhase(isEnrage ? 3 : 2);
         recentMeleeHitTicks.clear();
-        abilityReadyTick.clear();
 
         var blastRadius = isEnrage ? TRANSITION_PHASE_THREE_RADIUS : TRANSITION_PHASE_TWO_RADIUS;
         var chargeTicks = isEnrage ? 44 : 36;
@@ -1198,7 +1117,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 if (isAlive()) {
                     entity.setRotation(entity.getLocation().getYaw(), 0f);
                     var now = entity.getTicksLived();
-                    nextDecisionTick = now + 12;
+                    combat.recoverUntil(now + 12);
                     nextMeleeTick = now + 12;
                 }
                 setPerformingAbility(false);
@@ -1228,10 +1147,9 @@ public final class AstralRemnantKnight extends BlightedEntity {
             var world = entity.getWorld();
 
             if (damageByEntity.getDamager() instanceof Projectile projectile) {
-                recentProjectileHitTicks.addLast(now);
-                pruneMemoryQueues(now);
-                if (projectile.getShooter() instanceof Player shooter && isCombatPlayer(shooter)) {
-                    recordGrudge(shooter, now);
+                combat.recordProjectileHit(now);
+                if (projectile.getShooter() instanceof Player shooter && KnightCombat.isCombatPlayer(shooter)) {
+                    combat.recordGrudge(shooter, now);
                 }
                 if (deflectingProjectiles) {
                     event.setCancelled(true);
@@ -1241,13 +1159,15 @@ public final class AstralRemnantKnight extends BlightedEntity {
                 }
                 event.setDamage(event.getDamage() * PROJECTILE_DAMAGE_MULTIPLIER);
             } else if (damageByEntity.getDamager() instanceof Player attacker) {
-                recordGrudge(attacker, now);
+                combat.recordGrudge(attacker, now);
                 if (now <= parryActiveUntilTick) {
                     event.setDamage(event.getDamage() * PARRY_DAMAGE_MULTIPLIER);
                     world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 5, 0.35, 0.35, 0.35, 0, WHITE_PINK_DUST);
                 } else if (!isPerformingAbility()) {
                     recentMeleeHitTicks.addLast(now);
-                    pruneMemoryQueues(now);
+                    while (now - recentMeleeHitTicks.getFirst() > MELEE_SPAM_WINDOW_TICKS) {
+                        recentMeleeHitTicks.removeFirst();
+                    }
                     if (recentMeleeHitTicks.size() >= MELEE_SPAM_PARRY_THRESHOLD && now >= parryReadyTick) {
                         recentMeleeHitTicks.clear();
                         var nearbyCount = getCombatantsInRange(RUSH_MAXIMUM_RANGE).size();
@@ -1287,17 +1207,6 @@ public final class AstralRemnantKnight extends BlightedEntity {
         }
     }
 
-    private void recordGrudge(Player attacker, int now) {
-        lastAttackerId = attacker.getUniqueId();
-        lastAttackerTick = now;
-    }
-
-    private boolean isGrudgeTarget(Player player, int now) {
-        return lastAttackerId != null
-                && lastAttackerId.equals(player.getUniqueId())
-                && now - lastAttackerTick <= GRUDGE_MEMORY_TICKS;
-    }
-
     private void trackTask(BukkitRunnable runnable, long delayTicks, long periodTicks) {
         activeTasks.add(runnable);
         runnable.runTaskTimer(BlightedSMP.getInstance(), delayTicks, periodTicks);
@@ -1328,7 +1237,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
     private static List<Player> getCombatantsInRange(Location origin, double range) {
         var combatants = new ArrayList<Player>();
         for (var nearby : origin.getWorld().getNearbyEntities(origin, range, range, range)) {
-            if (nearby instanceof Player player && isCombatPlayer(player)
+            if (nearby instanceof Player player && KnightCombat.isCombatPlayer(player)
                     && player.getLocation().distanceSquared(origin) <= range * range) {
                 combatants.add(player);
             }
@@ -1476,7 +1385,7 @@ public final class AstralRemnantKnight extends BlightedEntity {
             if (distanceSquaredToPlayerCapsule(start, end, player) <= radiusSquared) {
                 hitIds.add(player.getUniqueId());
                 if (player.isBlocking()) {
-                    recentShieldBlockTicks.addLast(entity.getTicksLived());
+                    combat.recordShieldBlock(entity.getTicksLived());
                     if (flagRushShieldBreak) shieldBrokenDuringRush = true;
                 }
                 if (shieldCooldownTicks > 0) disableShieldIfBlocking(player, shieldCooldownTicks);
@@ -1487,10 +1396,5 @@ public final class AstralRemnantKnight extends BlightedEntity {
             }
         }
         return hitAny;
-    }
-
-    private static boolean isCombatPlayer(Player player) {
-        var mode = player.getGameMode();
-        return !player.isDead() && (mode == GameMode.SURVIVAL || mode == GameMode.ADVENTURE);
     }
 }

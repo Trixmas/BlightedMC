@@ -2,6 +2,7 @@ package fr.moussax.blightedSMP.content.bosses;
 
 import fr.moussax.bedrock.utils.ItemBuilder;
 import fr.moussax.blightedSMP.BlightedSMP;
+import fr.moussax.blightedSMP.content.bosses.KnightCombat.Target;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.defense.DamageType;
 import fr.moussax.blightedSMP.engine.entities.defense.EntityImmunities;
@@ -30,13 +31,14 @@ import org.joml.Vector3f;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.ObjIntConsumer;
+import java.util.function.Predicate;
 
 @EntityImmunities({DamageType.FALL, DamageType.MACE})
 @EntityResistance(type = DamageType.MAGIC, percent = 75.0)
 public final class OathboundKnight extends BlightedEntity {
 
-    private enum AbilityType {
-        NONE,
+    enum AbilityType {
         CHARGE,
         STAB,
         SWORD_THROW,
@@ -53,20 +55,15 @@ public final class OathboundKnight extends BlightedEntity {
     private static final double MELEE_SHOVE_VERTICAL = 0.28;
 
     private static final long AI_TICK_INTERVAL_TICKS = 6L;
-    private static final int PROJECTILE_MEMORY_TICKS = 60;
-    private static final int SHIELD_BLOCK_MEMORY_TICKS = 80;
     private static final int MELEE_SPAM_WINDOW_TICKS = 20;
     private static final int MELEE_SPAM_PARRY_THRESHOLD = 3;
     private static final int PARRY_GUARD_TICKS = 8;
     private static final int PARRY_COOLDOWN_TICKS = 90;
     private static final double PARRY_DAMAGE_MULTIPLIER = 0.45;
-    private static final int GRUDGE_MEMORY_TICKS = 80;
-    private static final int KITE_MEMORY_TICKS = 40;
-    private static final double KITE_DISTANCE_GAIN_THRESHOLD = 2.2;
     private static final int SHOVE_PAUSE_TICKS = 10;
     private static final int TARGET_NOTICE_TICKS = 4;
     private static final double STRAFE_STEP_SPEED = 0.26;
-    private static final int CLOSE_PRESSURE_RADIUS_SQUARED = 5 * 5;
+    private static final int CLOSE_PRESSURE_RADIUS = 5;
     private static final int CLOSE_PRESSURE_BLADENADO_TICKS = 60;
     private static final int GCD_PHASE_ONE_TICKS = 24;
     private static final int GCD_PHASE_TWO_TICKS = 18;
@@ -235,40 +232,25 @@ public final class OathboundKnight extends BlightedEntity {
 
     private final Set<UUID> activeDisplayIds = new HashSet<>();
     private final List<BukkitRunnable> activeTasks = new ArrayList<>();
-    private final EnumMap<AbilityType, Integer> abilityReadyTick = new EnumMap<>(AbilityType.class);
-    private final Deque<Integer> recentProjectileHitTicks = new ArrayDeque<>();
-    private final Deque<Integer> recentShieldBlockTicks = new ArrayDeque<>();
+    private final OathboundCombat combat = new OathboundCombat(
+            this::hasLineOfSight, this::hasClearChargeStart, OathboundKnight::isUsingRangedWeapon,
+            this::notice, this::dispatchSpecial);
     private final Deque<Integer> recentMeleeHitTicks = new ArrayDeque<>();
     private final CinematicBlockChanges transitionBlockChanges = new CinematicBlockChanges();
 
-    private int currentPhase = 1;
     private boolean deflectingProjectiles = false;
     private boolean wallStaggered = false;
     private boolean transitionInProgress = false;
     private Runnable pendingCatchRemoval;
     private boolean shieldBrokenDuringCharge = false;
 
-    private int nextDecisionTick = 0;
     private int nextMeleeTick = 0;
     private int parryActiveUntilTick = 0;
     private int parryReadyTick = 0;
     private int meleeComboCount = 0;
-    private int closePressureTicks = 0;
-    private UUID lastAttackerId = null;
-    private int lastAttackerTick = -100;
-    private UUID lastTrackedTargetId = null;
-    private double lastTrackedDistance = 0.0;
-    private double kiteDistanceGain = 0.0;
-    private int kiteLastGainTick = -100;
     private int shovePauseUntilTick = 0;
-    private UUID noticedTargetId = null;
-    private int noticeUntilTick = 0;
-    private AbilityType pendingSpecialAfterNotice = AbilityType.NONE;
     private int strafeSign = 1;
     private int lastStrafeFlipTick = 0;
-    private AbilityType lastSpecial = AbilityType.NONE;
-    private AbilityType queuedCombo = AbilityType.NONE;
-    private int comboExpiresTick = 0;
 
     public OathboundKnight() {
         super("OATHBOUND_KNIGHT", "The Oathbound", EntityType.WITHER_SKELETON);
@@ -317,6 +299,7 @@ public final class OathboundKnight extends BlightedEntity {
     }
 
     private void stopCombat() {
+        combat.resetForTransition();
         if (pendingCatchRemoval != null) pendingCatchRemoval.run();
         cancelActiveAbilities();
         if (isAlive() && entity instanceof Mob mob) {
@@ -328,7 +311,7 @@ public final class OathboundKnight extends BlightedEntity {
     @Override
     protected void onDefineBehavior() {
         registerPhase(1.0, () -> {
-            currentPhase = 1;
+            combat.enterPhase(1);
             setMainHandEquipped(true);
             addPhaseAbility(12L, AI_TICK_INTERVAL_TICKS, this::tickCombatAI);
         });
@@ -356,76 +339,35 @@ public final class OathboundKnight extends BlightedEntity {
             return;
         }
 
-        // Phase-bound callbacks handle these deadlines between regular combat ticks.
-        if (pendingSpecialAfterNotice != AbilityType.NONE) {
-            if (now < noticeUntilTick) return;
-            var pending = pendingSpecialAfterNotice;
-            pendingSpecialAfterNotice = AbilityType.NONE;
-            noticeUntilTick = 0;
-            var target = Bukkit.getPlayer(noticedTargetId);
-            if (isReady(pending, now) && target != null && isEligibleSpecialTarget(pending, target)) {
-                dispatchSpecial(pending, target);
-            } else {
-                noticedTargetId = null;
-            }
+        if (combat.handleNotice(now, this::nearbyTargets)) return;
+
+        var combatants = nearbyTargets();
+        var closest = combatants.stream().min(Comparator.comparingDouble(Target::distance)).orElse(null);
+        if (closest == null) {
+            combat.clearTargets();
             return;
         }
 
-        pruneMemoryQueues(now);
-        var origin = entity.getLocation();
-        var combatants = getCombatantsInRange(SWORD_THROW_MAXIMUM_RANGE);
-        var nearest = combatants.stream()
-                .min(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)))
-                .orElse(null);
-        if (nearest == null) {
-            closePressureTicks = 0;
-            noticedTargetId = null;
-            resetKiteTracking();
-            return;
-        }
-
-        var nearestDistSq = nearest.getLocation().distanceSquared(origin);
-        var nearestDistance = Math.sqrt(nearestDistSq);
-
-        // Track neutral-melee backpedaling / kiting
-        updateKiteTracking(nearest, nearestDistance, now);
+        var nearest = closest.player();
+        var nearestDistance = closest.distance();
+        combat.updateKiteTracking(closest, now, MELEE_RANGE);
 
         // Scale close-range Bladenado pressure to active combatants (at least half, rounded up)
         var closeCount = combatants.stream()
-                .filter(player -> player.getLocation().distanceSquared(origin) <= CLOSE_PRESSURE_RADIUS_SQUARED)
+                .filter(target -> target.distance() <= CLOSE_PRESSURE_RADIUS)
                 .count();
-        var pressureThreshold = Math.max(1, (combatants.size() + 1) / 2);
-
-        if (closeCount >= pressureThreshold) {
-            closePressureTicks += (int) AI_TICK_INTERVAL_TICKS;
-        } else {
-            closePressureTicks = Math.max(0, closePressureTicks - (int) AI_TICK_INTERVAL_TICKS);
-        }
+        combat.trackClosePressure(closeCount, combatants.size());
 
         // Instant melee punish window when Charge breaks a nearby player's shield
         if (shieldBrokenDuringCharge) {
             shieldBrokenDuringCharge = false;
-            if (nearestDistSq <= (MELEE_RANGE + 1.0) * (MELEE_RANGE + 1.0) && hasLineOfSight(nearest)) {
+            if (nearestDistance <= MELEE_RANGE + 1.0 && hasLineOfSight(nearest)) {
                 performMeleeSwing(nearest, now, true, false);
                 return;
             }
         }
 
-        // Queued 2-beat combo follow-ups (e.g., Stab -> Charge, Sword Throw -> Charge, lazy-backpedal Throw)
-        if (queuedCombo != AbilityType.NONE) {
-            if (now > comboExpiresTick) {
-                queuedCombo = AbilityType.NONE;
-            } else if (now >= nextDecisionTick && isReady(queuedCombo, now) && tryStartSpecial(queuedCombo, now)) {
-                queuedCombo = AbilityType.NONE;
-                return;
-            }
-        }
-
-        // Special decision gate (respects global recovery window + target-switch notice beat)
-        if (now >= nextDecisionTick) {
-            var chosen = chooseNextSpecial(now, nearestDistance);
-            if (chosen != AbilityType.NONE && tryStartSpecial(chosen, now)) return;
-        }
+        if (combat.trySpecial(now, combatants, nearestDistance)) return;
 
         // Lateral footwork while closing on a drawn ranged weapon
         if (nearestDistance > MELEE_RANGE && isUsingRangedWeapon(nearest) && hasLineOfSight(nearest)) {
@@ -433,66 +375,13 @@ public final class OathboundKnight extends BlightedEntity {
         }
 
         // Close-range melee cadence (includes anti-surround shove in P3 when 2+ players hug the boss)
-        if (nearestDistSq <= MELEE_RANGE * MELEE_RANGE && now >= nextMeleeTick && hasLineOfSight(nearest)) {
+        if (nearestDistance <= MELEE_RANGE && now >= nextMeleeTick && hasLineOfSight(nearest)) {
             performMeleeSwing(nearest, now, false, closeCount >= 2);
         }
     }
 
-    private void updateKiteTracking(Player target, double currentDist, int now) {
-        if (!target.getUniqueId().equals(lastTrackedTargetId)) {
-            lastTrackedTargetId = target.getUniqueId();
-            lastTrackedDistance = currentDist;
-            kiteDistanceGain = 0.0;
-            return;
-        }
-
-        if (now - kiteLastGainTick > KITE_MEMORY_TICKS) {
-            kiteDistanceGain = 0.0;
-        }
-
-        var delta = currentDist - lastTrackedDistance;
-        if (currentDist > MELEE_RANGE && delta > 0.25) {
-            kiteDistanceGain += delta;
-            kiteLastGainTick = now;
-            if (kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD) {
-                nextDecisionTick = Math.min(nextDecisionTick, now + 6);
-            }
-        }
-        lastTrackedDistance = currentDist;
-    }
-
-    private void resetKiteTracking() {
-        lastTrackedTargetId = null;
-        lastTrackedDistance = 0.0;
-        kiteDistanceGain = 0.0;
-        kiteLastGainTick = -100;
-    }
-
-    private Player resolveSpecialTarget(AbilityType type) {
-        return switch (type) {
-            case CHARGE -> findChargeTarget();
-            case STAB -> findStabTarget();
-            case SWORD_THROW -> findThrowTarget();
-            case BLADENADO -> findNearestCombatant(BLADENADO_TRIGGER_RANGE);
-            default -> null;
-        };
-    }
-
-    private boolean isEligibleSpecialTarget(AbilityType type, Player target) {
-        var origin = entity.getLocation();
-        if (!target.isOnline() || !target.isValid() || !isCombatPlayer(target)
-                || !target.getWorld().equals(origin.getWorld())) return false;
-
-        var distance = target.getLocation().distance(origin);
-        return switch (type) {
-            case CHARGE -> distance >= CHARGE_MINIMUM_RANGE && distance <= CHARGE_MAXIMUM_RANGE
-                    && hasClearChargeStart(entity.getWorld(), origin, target);
-            case STAB -> distance >= STAB_MINIMUM_RANGE && distance <= STAB_MAXIMUM_RANGE;
-            case SWORD_THROW -> distance >= SWORD_THROW_MINIMUM_RANGE && distance <= SWORD_THROW_MAXIMUM_RANGE
-                    && hasLineOfSight(target);
-            case BLADENADO -> distance <= BLADENADO_TRIGGER_RANGE;
-            case NONE -> false;
-        };
+    private List<Target> nearbyTargets() {
+        return KnightCombat.nearbyTargets(entity.getLocation(), SWORD_THROW_MAXIMUM_RANGE);
     }
 
     private void applyBowApproachStrafe(Player target, int now) {
@@ -513,146 +402,177 @@ public final class OathboundKnight extends BlightedEntity {
         }
     }
 
-    private boolean tryStartSpecial(AbilityType chosen, int now) {
-        var target = resolveSpecialTarget(chosen);
-        if (target == null) return false;
-        if (!target.getUniqueId().equals(noticedTargetId)) {
-            noticedTargetId = target.getUniqueId();
-            pendingSpecialAfterNotice = chosen;
-            noticeUntilTick = now + TARGET_NOTICE_TICKS;
-            faceBossToward(target.getLocation());
-            addPhaseDelayedAction(TARGET_NOTICE_TICKS, this::tickCombatAI);
-            return true;
-        }
-        return dispatchSpecial(chosen, target);
+    private void notice(Player target, int delayTicks) {
+        faceBossToward(target.getLocation());
+        addPhaseDelayedAction(delayTicks, this::tickCombatAI);
     }
 
-    private AbilityType chooseNextSpecial(int now, double nearestDist) {
-        var projectileHits = recentProjectileHitTicks.size();
-        var shieldBlocks = recentShieldBlockTicks.size();
-        var isBeingKited = kiteDistanceGain >= KITE_DISTANCE_GAIN_THRESHOLD
-                && now - kiteLastGainTick <= KITE_MEMORY_TICKS;
-
-        // Phase 3 reactive overrides: flush facetankers or answer arrow spam with Bladenado
-        var bladenadoReady = currentPhase >= 3 && isReady(AbilityType.BLADENADO, now)
-                && nearestDist <= BLADENADO_TRIGGER_RANGE;
-        if (bladenadoReady && (closePressureTicks >= CLOSE_PRESSURE_BLADENADO_TICKS || projectileHits >= 3)) {
-            closePressureTicks = 0;
-            return AbilityType.BLADENADO;
-        }
-
-        var chargeCandidate = isReady(AbilityType.CHARGE, now)
-                ? findChargeTarget()
-                : null;
-        var stabCandidate = isReady(AbilityType.STAB, now)
-                ? findStabTarget()
-                : null;
-        var throwCandidate = currentPhase >= 2 && isReady(AbilityType.SWORD_THROW, now)
-                ? findThrowTarget()
-                : null;
-
-        var candidates = new EnumMap<AbilityType, Double>(AbilityType.class);
-
-        if (chargeCandidate != null) {
-            var weight = 2.6;
-            if (nearestDist >= CHARGE_MINIMUM_RANGE && nearestDist <= CHARGE_MAXIMUM_RANGE) weight += 1.6;
-            if (projectileHits >= 2) weight += 1.8;
-            if (shieldBlocks >= 2) weight += 2.2;
-            if (isBeingKited) weight += 2.0;
-            if (lastSpecial == AbilityType.CHARGE) weight *= 0.25;
-            candidates.put(AbilityType.CHARGE, weight);
-        }
-
-        if (stabCandidate != null) {
-            var weight = currentPhase == 1 ? 2.4 : 2.1;
-            if (isUsingRangedWeapon(stabCandidate)) weight += 1.8;
-            if (nearestDist > CHARGE_MAXIMUM_RANGE) weight += 1.2;
-            if (isBeingKited) weight += 1.6;
-            if (lastSpecial == AbilityType.STAB) weight *= 0.25;
-            candidates.put(AbilityType.STAB, weight);
-        }
-
-        if (throwCandidate != null) {
-            var weight = 2.5;
-            var throwDist = throwCandidate.getLocation().distance(entity.getLocation());
-            if (throwDist > CHARGE_MAXIMUM_RANGE) weight += 2.2;
-            if (isUsingRangedWeapon(throwCandidate)) weight += 2.0;
-            if (projectileHits >= 2) weight += 2.4;
-            if (isBeingKited) weight += 2.2;
-            if (lastSpecial == AbilityType.SWORD_THROW) weight *= 0.25;
-            candidates.put(AbilityType.SWORD_THROW, weight);
-        }
-
-        if (bladenadoReady) {
-            var weight = 2.2;
-            if (getCombatantsInRange(7.5).size() >= 2) weight += 1.8;
-            if (lastSpecial == AbilityType.BLADENADO) weight *= 0.2;
-            candidates.put(AbilityType.BLADENADO, weight);
-        }
-
-        if (candidates.isEmpty()) return AbilityType.NONE;
-
-        var totalWeight = 0.0;
-        for (var value : candidates.values()) totalWeight += value;
-        var roll = Math.random() * totalWeight;
-        var cumulative = 0.0;
-        for (var entry : candidates.entrySet()) {
-            cumulative += entry.getValue();
-            if (roll <= cumulative) return entry.getKey();
-        }
-        return AbilityType.NONE;
-    }
-
-    private boolean dispatchSpecial(AbilityType type, Player target) {
-        return switch (type) {
-            case CHARGE -> executeCharge(target);
+    private boolean dispatchSpecial(AbilityType ability, Player target, int combatantCount) {
+        return switch (ability) {
+            case CHARGE -> executeCharge(target, combatantCount);
             case STAB -> executeStab(target);
             case SWORD_THROW -> executeSwordThrow(target);
             case BLADENADO -> executeBladenado();
-            default -> false;
         };
     }
 
-    private boolean isReady(AbilityType type, int now) {
-        return now >= abilityReadyTick.getOrDefault(type, 0);
-    }
-
-    private void recordSpecialUsed(AbilityType type, int now) {
-        resetKiteTracking();
-        lastSpecial = type;
-        var combatantCount = getCombatantsInRange(SWORD_THROW_MAXIMUM_RANGE).size();
-        var cooldown = switch (type) {
-            case CHARGE ->
-                    currentPhase == 1 ? COOLDOWN_CHARGE_P1 : currentPhase == 2 ? COOLDOWN_CHARGE_P2 : COOLDOWN_CHARGE_P3;
-            case STAB -> currentPhase == 1 ? COOLDOWN_STAB_P1 : currentPhase == 2 ? COOLDOWN_STAB_P2 : COOLDOWN_STAB_P3;
-            case SWORD_THROW -> currentPhase == 2 ? COOLDOWN_THROW_P2 : COOLDOWN_THROW_P3;
-            case BLADENADO -> combatantCount >= 3
-                    ? COOLDOWN_BLADENADO_P3_GROUP
-                    : combatantCount == 2 ? COOLDOWN_BLADENADO_P3_DUO : COOLDOWN_BLADENADO_P3_SOLO;
-            default -> 40;
-        };
-        abilityReadyTick.put(type, now + cooldown);
-    }
-
-    private int currentGlobalRecoveryTicks() {
-        return currentPhase == 1 ? GCD_PHASE_ONE_TICKS : currentPhase == 2 ? GCD_PHASE_TWO_TICKS : GCD_PHASE_THREE_TICKS;
-    }
-
-    private void queueCombo(AbilityType next, int now, int recoveryTicks) {
-        queuedCombo = next;
-        comboExpiresTick = now + COMBO_WINDOW_TICKS;
-        nextDecisionTick = now + recoveryTicks;
-    }
-
-    private void pruneMemoryQueues(int now) {
-        while (!recentProjectileHitTicks.isEmpty() && now - recentProjectileHitTicks.peekFirst() > PROJECTILE_MEMORY_TICKS) {
-            recentProjectileHitTicks.pollFirst();
+    static final class OathboundCombat extends KnightCombat<AbilityType> {
+        @FunctionalInterface
+        interface Cast {
+            boolean start(AbilityType ability, Player target, int combatantCount);
         }
-        while (!recentShieldBlockTicks.isEmpty() && now - recentShieldBlockTicks.peekFirst() > SHIELD_BLOCK_MEMORY_TICKS) {
-            recentShieldBlockTicks.pollFirst();
+
+        private final Predicate<Player> lineOfSight;
+        private final Predicate<Player> clearChargeStart;
+        private final Predicate<Player> rangedWeapon;
+        private final ObjIntConsumer<Player> notice;
+        private final Cast cast;
+        private int phase = 1;
+        private int closePressureTicks;
+
+        OathboundCombat(Predicate<Player> lineOfSight, Predicate<Player> clearChargeStart,
+                        Predicate<Player> rangedWeapon, ObjIntConsumer<Player> notice, Cast cast) {
+            super(AbilityType.class, TARGET_NOTICE_TICKS, COMBO_WINDOW_TICKS);
+            this.lineOfSight = lineOfSight;
+            this.clearChargeStart = clearChargeStart;
+            this.rangedWeapon = rangedWeapon;
+            this.notice = notice;
+            this.cast = cast;
         }
-        while (!recentMeleeHitTicks.isEmpty() && now - recentMeleeHitTicks.peekFirst() > MELEE_SPAM_WINDOW_TICKS) {
-            recentMeleeHitTicks.pollFirst();
+
+        void enterPhase(int phase) {
+            resetForTransition();
+            this.phase = phase;
+        }
+
+        @Override
+        void clearTargets() {
+            super.clearTargets();
+            closePressureTicks = 0;
+        }
+
+        void trackClosePressure(long closeCount, int combatantCount) {
+            if (closeCount >= (combatantCount + 1) / 2) {
+                closePressureTicks += (int) AI_TICK_INTERVAL_TICKS;
+            } else {
+                closePressureTicks = Math.max(0, closePressureTicks - (int) AI_TICK_INTERVAL_TICKS);
+            }
+        }
+
+        @Override
+        protected boolean isEligible(AbilityType ability, Target target) {
+            var distance = target.distance();
+            return switch (ability) {
+                case CHARGE -> distance >= CHARGE_MINIMUM_RANGE && distance <= CHARGE_MAXIMUM_RANGE
+                        && clearChargeStart.test(target.player());
+                case STAB -> distance >= STAB_MINIMUM_RANGE && distance <= STAB_MAXIMUM_RANGE;
+                case SWORD_THROW -> phase >= 2 && distance >= SWORD_THROW_MINIMUM_RANGE
+                        && distance <= SWORD_THROW_MAXIMUM_RANGE && lineOfSight.test(target.player());
+                case BLADENADO -> phase == 3 && distance <= BLADENADO_TRIGGER_RANGE;
+            };
+        }
+
+        @Override
+        protected double targetScore(AbilityType ability, Target target, int now) {
+            var distance = target.distance();
+            var grudge = isGrudgeTarget(target.player(), now);
+            return switch (ability) {
+                case CHARGE -> (grudge ? 4.5 : 0.0) - distance;
+                case STAB -> distance + (rangedWeapon.test(target.player()) ? 6.0 : 0.0) + (grudge ? 5.0 : 0.0);
+                case SWORD_THROW -> distance + (rangedWeapon.test(target.player()) ? 8.0 : 0.0) + (grudge ? 5.0 : 0.0);
+                case BLADENADO -> -distance;
+            };
+        }
+
+        @Override
+        protected boolean hasPriority(AbilityType ability) {
+            return ability == AbilityType.BLADENADO && phase == 3
+                    && (closePressureTicks >= CLOSE_PRESSURE_BLADENADO_TICKS || projectileHits() >= 3);
+        }
+
+        @Override
+        protected Choice<AbilityType> candidate(AbilityType ability, List<Target> targets, double nearestDistance, int now) {
+            var target = findTarget(ability, targets, now);
+            if (target == null) return null;
+            var weight = switch (ability) {
+                case CHARGE -> {
+                    var value = 2.6;
+                    if (nearestDistance >= CHARGE_MINIMUM_RANGE && nearestDistance <= CHARGE_MAXIMUM_RANGE) value += 1.6;
+                    if (projectileHits() >= 2) value += 1.8;
+                    if (shieldBlocks() >= 2) value += 2.2;
+                    if (isBeingKited()) value += 2.0;
+                    yield value;
+                }
+                case STAB -> {
+                    var value = phase == 1 ? 2.4 : 2.1;
+                    if (rangedWeapon.test(target.player())) value += 1.8;
+                    if (nearestDistance > CHARGE_MAXIMUM_RANGE) value += 1.2;
+                    if (isBeingKited()) value += 1.6;
+                    yield value;
+                }
+                case SWORD_THROW -> {
+                    var value = 2.5;
+                    if (target.distance() > CHARGE_MAXIMUM_RANGE) value += 2.2;
+                    if (rangedWeapon.test(target.player())) value += 2.0;
+                    if (projectileHits() >= 2) value += 2.4;
+                    if (isBeingKited()) value += 2.2;
+                    yield value;
+                }
+                case BLADENADO -> targets.stream().filter(candidate -> candidate.distance() <= 7.5).count() >= 2
+                        ? 4.0 : 2.2;
+            };
+            if (wasLastSpecial(ability)) weight *= ability == AbilityType.BLADENADO ? 0.2 : 0.25;
+            return new Choice<>(ability, weight, target);
+        }
+
+        @Override
+        protected void notice(Player target, int delayTicks) {
+            notice.accept(target, delayTicks);
+        }
+
+        @Override
+        protected int start(AbilityType ability, Player target, int combatantCount) {
+            if (!cast.start(ability, target, combatantCount)) return 0;
+            if (ability == AbilityType.BLADENADO) closePressureTicks = 0;
+
+            return switch (ability) {
+                case CHARGE -> switch (phase) {
+                    case 1 -> COOLDOWN_CHARGE_P1;
+                    case 2 -> COOLDOWN_CHARGE_P2;
+                    default -> COOLDOWN_CHARGE_P3;
+                };
+                case STAB -> switch (phase) {
+                    case 1 -> COOLDOWN_STAB_P1;
+                    case 2 -> COOLDOWN_STAB_P2;
+                    default -> COOLDOWN_STAB_P3;
+                };
+                case SWORD_THROW -> phase == 2 ? COOLDOWN_THROW_P2 : COOLDOWN_THROW_P3;
+                case BLADENADO -> switch (combatantCount) {
+                    case 1 -> COOLDOWN_BLADENADO_P3_SOLO;
+                    case 2 -> COOLDOWN_BLADENADO_P3_DUO;
+                    default -> COOLDOWN_BLADENADO_P3_GROUP;
+                };
+            };
+        }
+
+        void finishMissedCharge(int now, double forwardAlignment, double distanceSquared) {
+            if (phase >= 2 && forwardAlignment > 0.65
+                    && distanceSquared >= SWORD_THROW_MINIMUM_RANGE * SWORD_THROW_MINIMUM_RANGE
+                    && distanceSquared <= SWORD_THROW_MAXIMUM_RANGE * SWORD_THROW_MAXIMUM_RANGE
+                    && isReady(AbilityType.SWORD_THROW, now + 10)) {
+                queueCombo(AbilityType.SWORD_THROW, now, 8);
+                return;
+            }
+            recoverUntil(now + RECOVERY_BREATHER_TICKS);
+        }
+
+        void recoverAfterAttack(int now) {
+            var recovery = switch (phase) {
+                case 1 -> GCD_PHASE_ONE_TICKS;
+                case 2 -> GCD_PHASE_TWO_TICKS;
+                default -> GCD_PHASE_THREE_TICKS;
+            };
+            recoverUntil(now + recovery);
         }
     }
 
@@ -661,11 +581,10 @@ public final class OathboundKnight extends BlightedEntity {
         faceBossToward(target.getLocation());
         if (entity instanceof Mob mob) mob.swingMainHand();
 
-        var isShoveBeat = !isPunish && (meleeComboCount >= 2 && (currentPhase < 3 || forceAntiSurroundShove));
+        var isShoveBeat = !isPunish && (meleeComboCount >= 2 && (combat.phase < 3 || forceAntiSurroundShove));
         var hitDamage = isPunish ? MELEE_DAMAGE + 4.0 : isShoveBeat ? MELEE_DAMAGE + 2.0 : MELEE_DAMAGE;
         if (target.isBlocking()) {
-            recentShieldBlockTicks.addLast(now);
-            pruneMemoryQueues(now);
+            combat.recordShieldBlock(now);
         }
         if (isShoveBeat || isPunish) {
             disableShieldIfBlocking(target, 40);
@@ -682,7 +601,7 @@ public final class OathboundKnight extends BlightedEntity {
             addPhaseDelayedAction(SHOVE_PAUSE_TICKS, this::tickCombatAI);
             meleeComboCount = 0;
             nextMeleeTick = now + 26;
-            nextDecisionTick = Math.min(nextDecisionTick, shovePauseUntilTick);
+            combat.advanceDecisionTo(shovePauseUntilTick);
         } else if (isPunish) {
             world.spawnParticle(Particle.CRIT, target.getLocation().add(0, 1.1, 0), 10, 0.3, 0.3, 0.3, 0.06);
             world.playSound(target.getLocation(), Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.1f, 0.85f);
@@ -690,11 +609,11 @@ public final class OathboundKnight extends BlightedEntity {
             nextMeleeTick = now + 22;
         } else if (meleeComboCount == 0) {
             meleeComboCount = 1;
-            nextMeleeTick = now + (currentPhase >= 3 ? 14 : 18);
+            nextMeleeTick = now + (combat.phase >= 3 ? 14 : 18);
         } else {
             meleeComboCount = 2;
-            nextMeleeTick = now + (currentPhase >= 3 ? 13 : 16);
-            if (currentPhase >= 3 && !forceAntiSurroundShove) meleeComboCount = 0;
+            nextMeleeTick = now + (combat.phase >= 3 ? 13 : 16);
+            if (combat.phase >= 3 && !forceAntiSurroundShove) meleeComboCount = 0;
         }
     }
 
@@ -720,13 +639,12 @@ public final class OathboundKnight extends BlightedEntity {
             var now = entity.getTicksLived();
 
             if (damageByEntityEvent.getDamager() instanceof Projectile projectile) {
-                recentProjectileHitTicks.addLast(now);
-                pruneMemoryQueues(now);
-                if (projectile.getShooter() instanceof Player shooter && isCombatPlayer(shooter)) {
-                    recordGrudge(shooter, now);
+                combat.recordProjectileHit(now);
+                if (projectile.getShooter() instanceof Player shooter && KnightCombat.isCombatPlayer(shooter)) {
+                    combat.recordGrudge(shooter, now);
                 }
-                if (recentProjectileHitTicks.size() >= 2 && !isPerformingAbility()) {
-                    nextDecisionTick = Math.min(nextDecisionTick, now + 6);
+                if (combat.projectileHits() >= 2 && !isPerformingAbility()) {
+                    combat.advanceDecisionTo(now + 6);
                 }
 
                 if (deflectingProjectiles) {
@@ -738,7 +656,7 @@ public final class OathboundKnight extends BlightedEntity {
                 }
                 event.setDamage(event.getDamage() * PROJECTILE_DAMAGE_MULTIPLIER);
             } else if (damageByEntityEvent.getDamager() instanceof Player attacker) {
-                recordGrudge(attacker, now);
+                combat.recordGrudge(attacker, now);
 
                 // Brief active guard / parry stance against rapid melee dogpiling
                 if (now <= parryActiveUntilTick) {
@@ -747,7 +665,9 @@ public final class OathboundKnight extends BlightedEntity {
                     world.spawnParticle(Particle.CRIT, centerLocation, 6, 0.35, 0.35, 0.35, 0.08);
                 } else if (!isPerformingAbility() && !wallStaggered) {
                     recentMeleeHitTicks.addLast(now);
-                    pruneMemoryQueues(now);
+                    while (now - recentMeleeHitTicks.getFirst() > MELEE_SPAM_WINDOW_TICKS) {
+                        recentMeleeHitTicks.removeFirst();
+                    }
                     if (recentMeleeHitTicks.size() >= MELEE_SPAM_PARRY_THRESHOLD && now >= parryReadyTick) {
                         triggerParryGuard(attacker, now, world, centerLocation);
                     }
@@ -787,24 +707,12 @@ public final class OathboundKnight extends BlightedEntity {
         attacker.setVelocity(away.multiply(0.65).setY(0.22));
     }
 
-    private void recordGrudge(Player attacker, int now) {
-        lastAttackerId = attacker.getUniqueId();
-        lastAttackerTick = now;
-    }
-
-    private boolean isGrudgeTarget(Player player, int now) {
-        return lastAttackerId != null
-                && lastAttackerId.equals(player.getUniqueId())
-                && now - lastAttackerTick <= GRUDGE_MEMORY_TICKS;
-    }
-
-    private boolean executeCharge(Player target) {
+    private boolean executeCharge(Player target, int combatantCount) {
         if (isPerformingAbility() || !isAlive() || transitionInProgress) return false;
 
         setPerformingAbility(true);
         deflectingProjectiles = true;
         shieldBrokenDuringCharge = false;
-        recordSpecialUsed(AbilityType.CHARGE, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -817,11 +725,11 @@ public final class OathboundKnight extends BlightedEntity {
         var chargeBlade = spawnBladeDisplay(initialGripLocation, horizontalHeldBlade(HAND_BLADE_RETURN_SCALE), 1);
         setMainHandEquipped(false);
 
-        var telegraphTicks = currentPhase >= 3 ? CHARGE_ENRAGED_TELEGRAPH_TICKS : CHARGE_STANDARD_TELEGRAPH_TICKS;
+        var telegraphTicks = combat.phase >= 3 ? CHARGE_ENRAGED_TELEGRAPH_TICKS : CHARGE_STANDARD_TELEGRAPH_TICKS;
         var telegraphLockTick = telegraphTicks - 4;
-        var maximumTurnRadians = currentPhase == 1 ? CHARGE_STEER_PHASE_ONE_RADIANS : CHARGE_STEER_AWAKENED_RADIANS;
-        var hasBackhandFollowUp = currentPhase >= 3;
-        var wallStaggerDuration = getCombatantsInRange(SWORD_THROW_MAXIMUM_RANGE).size() >= 3
+        var maximumTurnRadians = combat.phase == 1 ? CHARGE_STEER_PHASE_ONE_RADIANS : CHARGE_STEER_AWAKENED_RADIANS;
+        var hasBackhandFollowUp = combat.phase >= 3;
+        var wallStaggerDuration = combatantCount >= 3
                 ? CHARGE_WALL_STAGGER_TICKS_GROUP
                 : CHARGE_WALL_STAGGER_TICKS_SMALL;
 
@@ -1133,25 +1041,20 @@ public final class OathboundKnight extends BlightedEntity {
                 if (isAlive()) {
                     var now = entity.getTicksLived();
                     if (shieldBrokenDuringCharge) {
-                        nextDecisionTick = now;
+                        combat.recoverUntil(now);
                         nextMeleeTick = now;
                     } else if (!hitAnythingDuringCharge && !crashedIntoWall) {
-                        // Punish lazy straight-line backpedals in P2+ with a queued Sword Throw; reward lateral dodges
-                        var targetInFrontAtMidRange = false;
-                        if (currentPhase >= 2 && target.isOnline() && target.getWorld().equals(world)) {
-                            var toTarget = horizontalDirectionTo(entity.getLocation(), target.getLocation());
-                            var distSq = entity.getLocation().distanceSquared(target.getLocation());
-                            targetInFrontAtMidRange = toTarget.dot(chargeDirection) > 0.65
-                                    && distSq >= SWORD_THROW_MINIMUM_RANGE * SWORD_THROW_MINIMUM_RANGE
-                                    && distSq <= SWORD_THROW_MAXIMUM_RANGE * SWORD_THROW_MAXIMUM_RANGE;
-                        }
-                        if (targetInFrontAtMidRange && abilityReadyTick.getOrDefault(AbilityType.SWORD_THROW, 0) <= now + 10) {
-                            queueCombo(AbilityType.SWORD_THROW, now, 8);
+                        // Straight retreats invite a throw. Lateral dodges earn recovery time.
+                        if (target.isOnline() && target.getWorld().equals(world)) {
+                            var origin = entity.getLocation();
+                            var location = target.getLocation();
+                            var alignment = horizontalDirectionTo(origin, location).dot(chargeDirection);
+                            combat.finishMissedCharge(now, alignment, origin.distanceSquared(location));
                         } else {
-                            nextDecisionTick = now + RECOVERY_BREATHER_TICKS;
+                            combat.recoverUntil(now + RECOVERY_BREATHER_TICKS);
                         }
                     } else {
-                        nextDecisionTick = now + currentGlobalRecoveryTicks();
+                        combat.recoverAfterAttack(now);
                     }
                 }
                 setPerformingAbility(false);
@@ -1213,12 +1116,11 @@ public final class OathboundKnight extends BlightedEntity {
 
         setPerformingAbility(true);
         setMainHandEquipped(false);
-        recordSpecialUsed(AbilityType.STAB, entity.getTicksLived());
         faceBossToward(target.getLocation());
         if (entity instanceof Mob mob) mob.swingMainHand();
 
         var world = target.getWorld();
-        var isEnraged = currentPhase >= 3;
+        var isEnraged = combat.phase >= 3;
         var softTrackEndTick = isEnraged ? 16 : 20;
         var lockEndTick = isEnraged ? 27 : 32;
         var liftStartTick = lockEndTick - 6;
@@ -1407,11 +1309,10 @@ public final class OathboundKnight extends BlightedEntity {
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
                     var now = entity.getTicksLived();
-                    var followUpChargeTarget = findChargeTarget();
-                    if (followUpChargeTarget != null && abilityReadyTick.getOrDefault(AbilityType.CHARGE, 0) <= now + 10) {
-                        queueCombo(AbilityType.CHARGE, now, 6);
+                    if (canFollowWithCharge(now)) {
+                        combat.queueCombo(AbilityType.CHARGE, now, 6);
                     } else {
-                        nextDecisionTick = now + currentGlobalRecoveryTicks();
+                        combat.recoverAfterAttack(now);
                     }
                 }
                 setPerformingAbility(false);
@@ -1422,11 +1323,10 @@ public final class OathboundKnight extends BlightedEntity {
     }
 
     private boolean executeSwordThrow(Player target) {
-        if (currentPhase < 2 || isPerformingAbility() || transitionInProgress) return false;
+        if (combat.phase < 2 || isPerformingAbility() || transitionInProgress) return false;
 
         setPerformingAbility(true);
         setMainHandEquipped(false);
-        recordSpecialUsed(AbilityType.SWORD_THROW, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var world = entity.getWorld();
@@ -1677,10 +1577,10 @@ public final class OathboundKnight extends BlightedEntity {
                 if (isAlive()) {
                     var now = entity.getTicksLived();
                     var landedThrow = !flightHitEntityIds.isEmpty() || !impactHitEntityIds.isEmpty();
-                    if (landedThrow && findChargeTarget() != null && abilityReadyTick.getOrDefault(AbilityType.CHARGE, 0) <= now + 10) {
-                        queueCombo(AbilityType.CHARGE, now, 6);
+                    if (landedThrow && canFollowWithCharge(now)) {
+                        combat.queueCombo(AbilityType.CHARGE, now, 6);
                     } else {
-                        nextDecisionTick = now + currentGlobalRecoveryTicks();
+                        combat.recoverAfterAttack(now);
                     }
                 }
                 setPerformingAbility(false);
@@ -1691,11 +1591,10 @@ public final class OathboundKnight extends BlightedEntity {
     }
 
     private boolean executeBladenado() {
-        if (currentPhase != 3 || isPerformingAbility() || transitionInProgress) return false;
+        if (combat.phase != 3 || isPerformingAbility() || transitionInProgress) return false;
 
         setPerformingAbility(true);
         setMainHandEquipped(false);
-        recordSpecialUsed(AbilityType.BLADENADO, entity.getTicksLived());
         if (entity instanceof Mob mob) mob.setAI(false);
 
         var startCenter = entity.getLocation().clone();
@@ -1908,7 +1807,7 @@ public final class OathboundKnight extends BlightedEntity {
                 setMainHandEquipped(true);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
-                    nextDecisionTick = entity.getTicksLived() + RECOVERY_BREATHER_TICKS;
+                    combat.recoverUntil(entity.getTicksLived() + RECOVERY_BREATHER_TICKS);
                 }
                 setPerformingAbility(false);
                 cancel();
@@ -1952,7 +1851,7 @@ public final class OathboundKnight extends BlightedEntity {
     }
 
     private void emitEnragedAura() {
-        if (!isAlive() || currentPhase < 3) return;
+        if (!isAlive() || combat.phase < 3) return;
         var world = entity.getWorld();
         var chest = entity.getLocation().add(0, BOSS_HEIGHT * 0.54, 0);
         world.spawnParticle(Particle.SCULK_SOUL, chest, 2, 0.45, 0.65, 0.45, 0.02);
@@ -1970,19 +1869,9 @@ public final class OathboundKnight extends BlightedEntity {
 
         var isEnrage = healthThreshold <= 0.34;
         var glowColor = isEnrage ? ENRAGE_GLOW : SOUL_CYAN;
-        currentPhase = isEnrage ? 3 : 2;
-        queuedCombo = AbilityType.NONE;
-        pendingSpecialAfterNotice = AbilityType.NONE;
-        noticedTargetId = null;
-        noticeUntilTick = 0;
+        combat.enterPhase(isEnrage ? 3 : 2);
         shovePauseUntilTick = 0;
-        resetKiteTracking();
-        lastSpecial = AbilityType.NONE;
-        closePressureTicks = 0;
-        recentProjectileHitTicks.clear();
-        recentShieldBlockTicks.clear();
         recentMeleeHitTicks.clear();
-        abilityReadyTick.clear();
 
         if (entity instanceof Mob mob) {
             mob.setAI(false);
@@ -2275,7 +2164,7 @@ public final class OathboundKnight extends BlightedEntity {
                 if (isAlive()) {
                     if (ticks < totalTicks) entity.setRotation((float) Math.toDegrees(yawRadians), 0f);
                     var now = entity.getTicksLived();
-                    nextDecisionTick = now + 10;
+                    combat.recoverUntil(now + 10);
                     nextMeleeTick = now + 10;
                 }
                 setPerformingAbility(false);
@@ -2466,7 +2355,7 @@ public final class OathboundKnight extends BlightedEntity {
     private static List<Player> getCombatantsInRange(Location origin, double range) {
         var combatants = new ArrayList<Player>();
         for (var nearby : origin.getWorld().getNearbyEntities(origin, range, range, range)) {
-            if (nearby instanceof Player player && isCombatPlayer(player)
+            if (nearby instanceof Player player && KnightCombat.isCombatPlayer(player)
                     && player.getLocation().distanceSquared(origin) <= range * range) {
                 combatants.add(player);
             }
@@ -2474,55 +2363,20 @@ public final class OathboundKnight extends BlightedEntity {
         return combatants;
     }
 
-    private Player findChargeTarget() {
-        var world = entity.getWorld();
-        var origin = entity.getLocation();
-        var minSq = CHARGE_MINIMUM_RANGE * CHARGE_MINIMUM_RANGE;
-        var now = entity.getTicksLived();
-
-        return getCombatantsInRange(CHARGE_MAXIMUM_RANGE).stream()
-                .filter(player -> player.getLocation().distanceSquared(origin) >= minSq)
-                .filter(player -> hasClearChargeStart(world, origin, player))
-                .min(Comparator.comparingDouble(player ->
-                        Math.sqrt(player.getLocation().distanceSquared(origin))
-                                - (isGrudgeTarget(player, now) ? 4.5 : 0.0)))
-                .orElse(null);
+    private boolean canFollowWithCharge(int now) {
+        return combat.isReady(AbilityType.CHARGE, now + 10)
+                && combat.findTarget(AbilityType.CHARGE, nearbyTargets(), now) != null;
     }
 
-    private boolean hasClearChargeStart(World world, Location origin, Player candidate) {
+    private boolean hasClearChargeStart(Player candidate) {
+        var world = entity.getWorld();
+        var origin = entity.getLocation();
         var dir = horizontalDirectionTo(origin, candidate.getLocation());
         for (var checkDist = 1.2; checkDist <= 2.6; checkDist += 1.4) {
             var sample = origin.clone().add(dir.clone().multiply(checkDist));
             if (resolveStepLocation(world, origin, sample) == null) return false;
         }
         return true;
-    }
-
-    private Player findStabTarget() {
-        var minSq = STAB_MINIMUM_RANGE * STAB_MINIMUM_RANGE;
-        var origin = entity.getLocation();
-        var now = entity.getTicksLived();
-        return getCombatantsInRange(STAB_MAXIMUM_RANGE).stream()
-                .filter(player -> player.getLocation().distanceSquared(origin) >= minSq)
-                .max(Comparator.comparingDouble(player ->
-                        Math.sqrt(player.getLocation().distanceSquared(origin))
-                                + (isUsingRangedWeapon(player) ? 6.0 : 0.0)
-                                + (isGrudgeTarget(player, now) ? 5.0 : 0.0)))
-                .orElse(null);
-    }
-
-    private Player findThrowTarget() {
-        var minSq = SWORD_THROW_MINIMUM_RANGE * SWORD_THROW_MINIMUM_RANGE;
-        var origin = entity.getLocation();
-        var now = entity.getTicksLived();
-        return getCombatantsInRange(SWORD_THROW_MAXIMUM_RANGE).stream()
-                .filter(player -> player.getLocation().distanceSquared(origin) >= minSq)
-                .filter(this::hasLineOfSight)
-                .max(Comparator.comparingDouble(player ->
-                        Math.sqrt(player.getLocation().distanceSquared(origin))
-                                + (isUsingRangedWeapon(player) ? 8.0 : 0.0)
-                                + (isGrudgeTarget(player, now) ? 5.0 : 0.0)))
-                .orElse(null);
     }
 
     private static boolean isUsingRangedWeapon(Player player) {
@@ -2782,7 +2636,7 @@ public final class OathboundKnight extends BlightedEntity {
         var brokeShield = false;
 
         for (var nearbyEntity : world.getNearbyEntities(midpoint, halfExtentX, halfExtentY, halfExtentZ)) {
-            if (!(nearbyEntity instanceof Player player) || !isCombatPlayer(player)) continue;
+            if (!(nearbyEntity instanceof Player player) || !KnightCombat.isCombatPlayer(player)) continue;
             if (hitEntityIds.contains(player.getUniqueId())) continue;
 
             var torsoLocation = player.getLocation().add(0, player.getHeight() * 0.5, 0);
@@ -2791,7 +2645,7 @@ public final class OathboundKnight extends BlightedEntity {
 
             hitEntityIds.add(player.getUniqueId());
             if (player.isBlocking()) {
-                recentShieldBlockTicks.addLast(entity.getTicksLived());
+                combat.recordShieldBlock(entity.getTicksLived());
                 if (shieldCooldownTicks > 0) brokeShield = true;
             }
             if (shieldCooldownTicks > 0) {
@@ -2805,11 +2659,6 @@ public final class OathboundKnight extends BlightedEntity {
             world.playSound(torsoLocation, Sound.ENTITY_PLAYER_ATTACK_CRIT, 0.8f, 0.8f);
         }
         return brokeShield;
-    }
-
-    private static boolean isCombatPlayer(Player player) {
-        var gameMode = player.getGameMode();
-        return !player.isDead() && (gameMode == GameMode.SURVIVAL || gameMode == GameMode.ADVENTURE);
     }
 
     private static Vector computeCycloneBladePointOffset(float orbitAngleRadians, float flareRadians, float forwardLeanRadians, float scale, float normalizedAxisOffset) {
