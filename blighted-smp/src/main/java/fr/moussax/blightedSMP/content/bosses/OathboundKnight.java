@@ -197,6 +197,7 @@ public final class OathboundKnight extends BlightedEntity {
     private static final double RETURN_SHRINK_DISTANCE = 4.5;
     private static final double SLICE_RADIUS = 1.8;
     private static final int MAXIMUM_DUST_LINE_POINTS = 128;
+    private static final double[] BLADE_RIBBON_FRACTIONS = {0.40, 0.60, 0.80, 1.0};
 
     private static final int CYCLONE_LOWER_BLADE_COUNT = 4;
     private static final int CYCLONE_UPPER_BLADE_COUNT = 4;
@@ -221,14 +222,18 @@ public final class OathboundKnight extends BlightedEntity {
 
     private static final Particle.DustTransition SCULK_CONICAL_WALL_DUST =
             new Particle.DustTransition(Color.fromRGB(6, 30, 44), Color.fromRGB(0, 95, 125), 1.45f);
+    private static final Particle.DustOptions SCULK_DARK_DUST =
+            new Particle.DustOptions(Color.fromRGB(0x061620), 1.35f);
     private static final Particle.DustTransition SCULK_DARK_RIBBON_DUST =
-            new Particle.DustTransition(Color.fromRGB(8, 38, 52), Color.fromRGB(0, 125, 155), 1.15f);
+            new Particle.DustTransition(Color.fromRGB(0x061620), Color.fromRGB(0x6EE8F8), 1.35f);
     private static final Particle.DustTransition SCULK_EDGE_DUST =
-            new Particle.DustTransition(Color.fromRGB(140, 240, 255), Color.fromRGB(0, 140, 170), 0.85f);
+            new Particle.DustTransition(Color.fromRGB(0x6EE8F8), Color.fromRGB(0xDCFFFF), 1.15f);
     private static final Particle.DustTransition SCULK_TETHER_DUST =
-            new Particle.DustTransition(Color.fromRGB(20, 75, 95), Color.fromRGB(10, 165, 195), 0.95f);
+            new Particle.DustTransition(Color.fromRGB(0x005F7D), Color.fromRGB(0x6EE8F8), 1.05f);
+    private static final Particle.DustTransition SCULK_TELEGRAPH_DUST =
+            new Particle.DustTransition(Color.fromRGB(0x005F7D), Color.fromRGB(0xDCFFFF), 0.9f);
     private static final Particle.DustOptions SCULK_CORE_DUST =
-            new Particle.DustOptions(Color.fromRGB(220, 255, 255), 0.9f);
+            new Particle.DustOptions(Color.fromRGB(0xDCFFFF), 1.1f);
 
     private final Set<UUID> activeDisplayIds = new HashSet<>();
     private final List<BukkitRunnable> activeTasks = new ArrayList<>();
@@ -314,17 +319,19 @@ public final class OathboundKnight extends BlightedEntity {
             combat.enterPhase(1);
             setMainHandEquipped(true);
             addPhaseAbility(12L, AI_TICK_INTERVAL_TICKS, this::tickCombatAI);
+            addPhaseAbility(6L, 6L, this::emitPresenceAura);
         });
 
         registerPhase(0.66, () -> {
             setMainHandEquipped(true);
             addPhaseAbility(10L, AI_TICK_INTERVAL_TICKS, this::tickCombatAI);
+            addPhaseAbility(5L, 5L, this::emitPresenceAura);
         });
 
         registerPhase(0.33, () -> {
             setMainHandEquipped(true);
             addPhaseAbility(10L, AI_TICK_INTERVAL_TICKS, this::tickCombatAI);
-            addPhaseAbility(4L, 4L, this::emitEnragedAura);
+            addPhaseAbility(3L, 3L, this::emitPresenceAura);
         });
     }
 
@@ -700,11 +707,32 @@ public final class OathboundKnight extends BlightedEntity {
         recentMeleeHitTicks.clear();
         parryActiveUntilTick = now + PARRY_GUARD_TICKS;
         parryReadyTick = now + PARRY_COOLDOWN_TICKS;
+        spawnParryRing(PARRY_GUARD_TICKS);
         world.playSound(centerLocation, Sound.ITEM_SHIELD_BLOCK, 1.4f, 1.25f);
         world.spawnParticle(Particle.GLOW, centerLocation, 6, 0.35, 0.35, 0.35, 0.02);
         world.spawnParticle(Particle.CRIT, centerLocation, 10, 0.45, 0.45, 0.45, 0.1);
         var away = horizontalDirectionTo(entity.getLocation(), attacker.getLocation());
         attacker.setVelocity(away.multiply(0.65).setY(0.22));
+    }
+
+    private void spawnParryRing(int durationTicks) {
+        trackTask(new BukkitRunnable() {
+            private int tick;
+
+            @Override
+            public void run() {
+                if (!isAlive() || tick >= durationTicks || entity.getTicksLived() > parryActiveUntilTick) {
+                    activeTasks.remove(this);
+                    cancel();
+                    return;
+                }
+                if (tick % 2 == 0) {
+                    var waist = entity.getLocation().add(0, BOSS_HEIGHT * 0.44, 0);
+                    drawHorizontalRing(waist, 2.0, SCULK_EDGE_DUST, false);
+                }
+                tick++;
+            }
+        }, 0L, 1L);
     }
 
     private boolean executeCharge(Player target, int combatantCount) {
@@ -816,6 +844,7 @@ public final class OathboundKnight extends BlightedEntity {
                             spawnDirectionalDebris(impactPoint, chargeDirection.clone().multiply(-1.0), wallBlockData, 24);
                         }
                         world.spawnParticle(Particle.GUST, impactPoint, 1, 0, 0, 0, 0);
+                        world.spawnParticle(Particle.FLASH, impactPoint, 1, 0, 0, 0, 0, SOUL_CYAN);
                         world.spawnParticle(Particle.SCULK_CHARGE_POP, impactPoint, 14, 0.4, 0.4, 0.4, 0.06);
                         world.playSound(impactPoint, Sound.BLOCK_ANVIL_LAND, 1.6f, 0.52f);
                         world.playSound(impactPoint, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 1.3f, 0.85f);
@@ -1017,10 +1046,11 @@ public final class OathboundKnight extends BlightedEntity {
                     var fraction = substepIndex / 3.0;
                     var sampleOffset = (float) interpolate(startOffsetRadians, endOffsetRadians, fraction);
                     var sampleDirection = bladeDirectionFromAngles(baseYawRadians, sampleOffset, pitchTiltRadians);
-                    var sampleTip = gripLocation.clone().add(sampleDirection.clone().multiply(bladeLength));
-                    var sampleMid = gripLocation.clone().add(sampleDirection.multiply(bladeLength * 0.65));
-                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, sampleTip, 1, 0.04, 0.04, 0.04, 0, SCULK_EDGE_DUST);
-                    world.spawnParticle(Particle.DUST_COLOR_TRANSITION, sampleMid, 1, 0.05, 0.05, 0.05, 0, SCULK_EDGE_DUST);
+                    for (var bladeFraction : BLADE_RIBBON_FRACTIONS) {
+                        var point = gripLocation.clone().add(sampleDirection.clone().multiply(bladeLength * bladeFraction));
+                        var dust = bladeFraction <= 0.60 ? SCULK_DARK_RIBBON_DUST : SCULK_EDGE_DUST;
+                        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.04, 0.04, 0.04, 0, dust);
+                    }
                 }
 
                 if (emitArcFlash) {
@@ -1191,7 +1221,8 @@ public final class OathboundKnight extends BlightedEntity {
 
                     var lockSpan = Math.max(1.0, (double) (lockEndTick - softTrackEndTick));
                     var ringRadius = tick <= softTrackEndTick ? 2.0 : 2.0 * (1.0 - (tick - softTrackEndTick) / lockSpan * 0.45);
-                    drawHorizontalRing(surfaceLocation, ringRadius, 14, SCULK_EDGE_DUST);
+                    var ringDust = tick <= softTrackEndTick ? SCULK_TELEGRAPH_DUST : SCULK_CORE_DUST;
+                    drawHorizontalRing(surfaceLocation, ringRadius, ringDust, true);
                     if (tick > softTrackEndTick) {
                         drawVerticalBeam(surfaceLocation, surfaceLocation.getY() + STAB_HOVER_HEIGHT + liftOffset);
                     }
@@ -1226,7 +1257,9 @@ public final class OathboundKnight extends BlightedEntity {
 
                     var floorBlockData = world.getBlockAt(surfaceLocation.clone().subtract(0, 0.5, 0)).getBlockData();
                     spawnDirectionalDebris(surfaceLocation.clone().add(0, 0.15, 0), new Vector(0, 1, 0), floorBlockData, 24);
-                    drawHorizontalRing(surfaceLocation, STAB_IMPACT_RADIUS * 0.85, 18, SCULK_EDGE_DUST);
+                    world.spawnParticle(Particle.FLASH, surfaceLocation.clone().add(0, 0.8, 0), 1, 0, 0, 0, 0,
+                            SCULK_CORE_DUST.getColor());
+                    spawnExpandingShockwave(surfaceLocation, STAB_IMPACT_RADIUS, 5);
                     world.spawnParticle(Particle.SCULK_CHARGE_POP, surfaceLocation.clone().add(0, 0.5, 0), 12, 0.4, 0.2, 0.4, 0.05);
                     world.playSound(surfaceLocation, Sound.BLOCK_ANVIL_LAND, 1.3f, 0.5f);
                     world.playSound(surfaceLocation, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 1.35f, 0.85f);
@@ -1250,7 +1283,7 @@ public final class OathboundKnight extends BlightedEntity {
                             world.playSound(getHandLocation(), Sound.BLOCK_SCULK_CHARGE, 1.0f, 1.1f);
                         }
                         var hiltLocation = surfaceLocation.clone().add(0, HILT_FROM_IMPACT_FACTOR * EXECUTION_BLADE_SCALE, 0);
-                        drawLineWithDustTransition(getHandLocation(), hiltLocation, 1.0, SCULK_TETHER_DUST);
+                        drawLine(getHandLocation(), hiltLocation, 1.0, SCULK_TETHER_DUST);
                     }
                     return;
                 }
@@ -1265,7 +1298,7 @@ public final class OathboundKnight extends BlightedEntity {
                     applyTransform(blade, embeddedVertical(EXECUTION_BLADE_SCALE, embedYawRadians, embedTiltRadians, rattleRadians), 1);
 
                     var hiltLocation = bladeLocation.clone().add(0, HILT_FROM_IMPACT_FACTOR * EXECUTION_BLADE_SCALE, 0);
-                    drawLineWithDustTransition(getHandLocation(), hiltLocation, 1.0, SCULK_TETHER_DUST);
+                    drawLine(getHandLocation(), hiltLocation, 1.0, SCULK_TETHER_DUST);
 
                     var floorBlockData = world.getBlockAt(surfaceLocation.clone().subtract(0, 0.5, 0)).getBlockData();
                     spawnDirectionalDebris(surfaceLocation.clone().add(0, 0.15, 0), new Vector(0, 1, 0), floorBlockData, 5);
@@ -1297,7 +1330,7 @@ public final class OathboundKnight extends BlightedEntity {
                 var tipTrailingDirection = returnVelocity.clone().multiply(-1.0);
                 blade.teleport(bladeLocation);
                 applyTransform(blade, javelinAlongDirection(tipTrailingDirection, returnTick * 0.08f, returnScale), 1);
-                drawLineWithDustTransition(handLocation, bladeLocation, 1.2, SCULK_TETHER_DUST);
+                drawLine(handLocation, bladeLocation, 1.2, SCULK_TETHER_DUST);
                 world.spawnParticle(Particle.DUST_COLOR_TRANSITION, bladeLocation, 2, 0.12, 0.1, 0.12, 0, SCULK_EDGE_DUST);
                 sliceEntitiesAlongSegment(previousBladeLocation, bladeLocation, SLICE_RADIUS, STAB_RETURN_DAMAGE, returnHitEntityIds, 40);
             }
@@ -1391,7 +1424,7 @@ public final class OathboundKnight extends BlightedEntity {
                         var cockedDirection = aimDirection.clone().add(new Vector(0, verticalTilt, 0)).normalize();
                         thrownBlade.teleport(cockedLocation);
                         applyTransform(thrownBlade, javelinAlongDirection(cockedDirection, 0f, GREATSWORD_SCALE), 1);
-                        drawLineWithDustTransition(cockedLocation, cockedLocation.clone().add(aimDirection.clone().multiply(8.0)), 1.2, SCULK_EDGE_DUST);
+                        drawLine(cockedLocation, cockedLocation.clone().add(aimDirection.clone().multiply(8.0)), 1.2, SCULK_EDGE_DUST);
                         return;
                     }
 
@@ -1410,7 +1443,7 @@ public final class OathboundKnight extends BlightedEntity {
                         applyTransform(thrownBlade, javelinAlongDirection(settledDirection, 0f, GREATSWORD_SCALE), 1);
 
                         var laneEnd = lockedLocation.clone().add(aimDirection.clone().multiply(12.0));
-                        drawLineWithDustOptions(lockedLocation, laneEnd, 0.9, SCULK_CORE_DUST);
+                        drawLine(lockedLocation, laneEnd, 0.9, SCULK_CORE_DUST);
 
                         if (lockTick == 1) {
                             world.playSound(anchorLocation, Sound.BLOCK_SCULK_CHARGE, 1.35f, 1.45f);
@@ -1455,6 +1488,7 @@ public final class OathboundKnight extends BlightedEntity {
                             spawnDirectionalDebris(pinLocation, ejectDirection, hitBlock.getBlockData(), 22);
                         }
                         drawImpactShockwaveRing(pinLocation, aimDirection, THROW_IMPACT_RADIUS, 16);
+                        world.spawnParticle(Particle.FLASH, pinLocation, 1, 0, 0, 0, 0, SOUL_CYAN);
                         world.spawnParticle(Particle.SCULK_CHARGE_POP, pinLocation, 14, 0.3, 0.3, 0.3, 0.06);
                         world.playSound(pinLocation, Sound.BLOCK_ANVIL_LAND, 1.5f, 0.55f);
                         world.playSound(pinLocation, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 1.25f, 0.9f);
@@ -1491,7 +1525,7 @@ public final class OathboundKnight extends BlightedEntity {
                         pinLocation.add(aimDirection.clone().multiply(0.24 * (1.0 - pinTicks / (double) THROW_AIR_STALL_TICKS)));
                         thrownBlade.teleport(pinLocation);
                         applyTransform(thrownBlade, javelinAlongDirection(aimDirection, finalRollRadians, GREATSWORD_SCALE), 1);
-                        drawLineWithDustTransition(handLocation, pinLocation, 1.1, SCULK_TETHER_DUST);
+                        drawLine(handLocation, pinLocation, 1.1, SCULK_TETHER_DUST);
                         if (pinTicks >= THROW_AIR_STALL_TICKS) {
                             returning = true;
                             bladeLocation = pinLocation.clone();
@@ -1512,7 +1546,7 @@ public final class OathboundKnight extends BlightedEntity {
                         applyTransform(thrownBlade, embeddedAlongDirection(aimDirection, finalRollRadians, shakeRadians, GREATSWORD_SCALE), 1);
 
                         if (pinTicks >= 9) {
-                            drawLineWithDustTransition(handLocation, hiltLocation, 1.0, SCULK_TETHER_DUST);
+                            drawLine(handLocation, hiltLocation, 1.0, SCULK_TETHER_DUST);
                             if (pinTicks == 9) {
                                 if (entity instanceof Mob mob) mob.swingMainHand();
                                 world.playSound(pinLocation, Sound.BLOCK_CHAIN_FALL, 1.5f, 1.35f);
@@ -1529,7 +1563,7 @@ public final class OathboundKnight extends BlightedEntity {
                         var rattleRadians = (float) Math.sin(pinTicks * 3.0) * 0.06f;
                         thrownBlade.teleport(extractedLocation);
                         applyTransform(thrownBlade, embeddedAlongDirection(aimDirection, finalRollRadians, rattleRadians, GREATSWORD_SCALE), 1);
-                        drawLineWithDustTransition(handLocation, hiltLocation.clone().subtract(aimDirection.clone().multiply(THROW_EXTRACTION_DISTANCE * extractionProgress)), 1.0, SCULK_TETHER_DUST);
+                        drawLine(handLocation, hiltLocation.clone().subtract(aimDirection.clone().multiply(THROW_EXTRACTION_DISTANCE * extractionProgress)), 1.0, SCULK_TETHER_DUST);
 
                         var hitBlockLocation = pinLocation.clone().add(aimDirection.clone().multiply(0.25));
                         var blockData = world.getBlockAt(hitBlockLocation).getBlockData();
@@ -1564,7 +1598,7 @@ public final class OathboundKnight extends BlightedEntity {
                 var tipTrailingDirection = velocity.clone().multiply(-1.0);
                 thrownBlade.teleport(bladeLocation);
                 applyTransform(thrownBlade, javelinAlongDirection(tipTrailingDirection, finalRollRadians + returnTick * 0.08f, returnScale), 1);
-                drawLineWithDustTransition(handLocation, bladeLocation, 1.2, SCULK_TETHER_DUST);
+                drawLine(handLocation, bladeLocation, 1.2, SCULK_TETHER_DUST);
                 world.spawnParticle(Particle.DUST_COLOR_TRANSITION, bladeLocation, 1, 0.08, 0.06, 0.08, 0, SCULK_EDGE_DUST);
                 sliceEntitiesAlongSegment(previousBladeLocation, bladeLocation, SLICE_RADIUS, SWORD_THROW_RETURN_DAMAGE, returnHitEntityIds, 40);
             }
@@ -1801,7 +1835,7 @@ public final class OathboundKnight extends BlightedEntity {
                 deflectingProjectiles = false;
                 for (var blade : blades) removeDisplay(blade);
                 var popCenter = entity.getLocation().add(0, 2.4, 0);
-                drawHorizontalRing(popCenter, 2.4, 16, SCULK_EDGE_DUST);
+                if (isAlive()) spawnExpandingShockwave(entity.getLocation(), 2.4, 4);
                 world.playSound(entity.getLocation(), Sound.ITEM_ARMOR_EQUIP_NETHERITE, 1.5f, 0.9f);
                 world.spawnParticle(Particle.SCULK_CHARGE_POP, popCenter, 16, 0.7, 0.7, 0.7, 0.08);
                 setMainHandEquipped(true);
@@ -1850,12 +1884,17 @@ public final class OathboundKnight extends BlightedEntity {
         }
     }
 
-    private void emitEnragedAura() {
-        if (!isAlive() || combat.phase < 3) return;
+    private void emitPresenceAura() {
+        if (!isAlive()) return;
         var world = entity.getWorld();
         var chest = entity.getLocation().add(0, BOSS_HEIGHT * 0.54, 0);
-        world.spawnParticle(Particle.SCULK_SOUL, chest, 2, 0.45, 0.65, 0.45, 0.02);
-        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, chest, 2, 0.55, 0.7, 0.55, 0, SCULK_DARK_RIBBON_DUST);
+        world.spawnParticle(Particle.DUST, chest, 2, 0.45, 0.65, 0.45, 0, SCULK_DARK_DUST);
+        if (combat.phase >= 2) {
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, chest, 2, 0.55, 0.7, 0.55, 0, SCULK_EDGE_DUST);
+        }
+        if (combat.phase == 3) {
+            world.spawnParticle(Particle.SCULK_SOUL, chest, 1, 0.45, 0.65, 0.45, 0.02);
+        }
     }
 
     @Override
@@ -1969,7 +2008,7 @@ public final class OathboundKnight extends BlightedEntity {
 
                         var floorBlockData = world.getBlockAt(plantLocation.clone().subtract(0, 0.3, 0)).getBlockData();
                         spawnDirectionalDebris(plantLocation.clone().add(0, 0.15, 0), new Vector(0, 1, 0), floorBlockData, 24);
-                        drawHorizontalRing(plantLocation, 2.5, 18, SCULK_EDGE_DUST);
+                        drawHorizontalRing(plantLocation, 2.5, SCULK_EDGE_DUST, true);
                         world.playSound(plantLocation, Sound.BLOCK_ANVIL_LAND, 1.5f, 0.5f);
                         world.playSound(plantLocation, Sound.ENTITY_WARDEN_ATTACK_IMPACT, 1.25f, 0.85f);
                     }
@@ -1988,7 +2027,7 @@ public final class OathboundKnight extends BlightedEntity {
 
                     var hiltLocation = plantLocation.clone().add(0, HILT_FROM_IMPACT_FACTOR * GREATSWORD_SCALE, 0);
                     var handLocation = getHandLocation();
-                    drawLineWithDustTransition(handLocation, hiltLocation, 0.65, SCULK_TETHER_DUST);
+                    drawLine(handLocation, hiltLocation, 0.65, SCULK_TETHER_DUST);
 
                     // Spread sculk veins for first 60% of buildup, then pull them back into the blade
                     if (chargeProgress <= 0.60) {
@@ -2029,9 +2068,8 @@ public final class OathboundKnight extends BlightedEntity {
 
                     // High-contrast outer warning ring from tick 1 of buildup
                     if (ticks % 3 == 0) {
-                        var ringPoints = isEnrage ? 36 : 30;
                         var ringDust = chargeProgress <= 0.60 ? SCULK_EDGE_DUST : SCULK_CORE_DUST;
-                        drawHorizontalRing(plantLocation, blastRadius, ringPoints, ringDust);
+                        drawHorizontalRing(plantLocation, blastRadius, ringDust, true);
                     }
 
                     // Reserve TRIAL_OMEN strictly for Phase 3 enrage aura around the boss body
@@ -2053,7 +2091,7 @@ public final class OathboundKnight extends BlightedEntity {
                     applyTransform(transitionBlade, embeddedVertical(GREATSWORD_SCALE, yawRadians, 0f, rattleRadians), 1);
 
                     var hiltLocation = extractedLocation.clone().add(0, HILT_FROM_IMPACT_FACTOR * GREATSWORD_SCALE, 0);
-                    drawLineWithDustTransition(getHandLocation(), hiltLocation, 0.7, SCULK_TETHER_DUST);
+                    drawLine(getHandLocation(), hiltLocation, 0.7, SCULK_TETHER_DUST);
 
                     var floorBlockData = world.getBlockAt(plantLocation.clone().subtract(0, 0.3, 0)).getBlockData();
                     spawnDirectionalDebris(plantLocation.clone().add(0, 0.15, 0), new Vector(0, 1, 0), floorBlockData, ticks == blastTick ? 22 : 5);
@@ -2093,7 +2131,7 @@ public final class OathboundKnight extends BlightedEntity {
                 if (ticks <= blastTick + 4) {
                     var waveProgress = (ticks - blastTick) / 4.0;
                     var waveDust = ticks < blastTick + 2 ? SCULK_CORE_DUST : SCULK_EDGE_DUST;
-                    drawHorizontalRing(plantLocation, blastRadius * interpolate(0.25, 1.0, waveProgress), 36, waveDust);
+                    drawHorizontalRing(plantLocation, blastRadius * interpolate(0.25, 1.0, waveProgress), waveDust, true);
                 }
                 if (ticks == blastTick) return;
 
@@ -2111,7 +2149,7 @@ public final class OathboundKnight extends BlightedEntity {
                     transitionBlade.teleport(hoveredLocation.clone().subtract(0, EMBED_OFFSET_FACTOR * GREATSWORD_SCALE, 0));
                     applyTransform(transitionBlade, embeddedVertical(GREATSWORD_SCALE, yawRadians, 0f, shakeRadians), 1);
                     var hiltLocation = hoveredLocation.clone().add(0, HALF_DIAGONAL * GREATSWORD_SCALE, 0);
-                    drawLineWithDustTransition(handLocation, hiltLocation, 0.75, SCULK_TETHER_DUST);
+                    drawLine(handLocation, hiltLocation, 0.75, SCULK_TETHER_DUST);
                     if (ticks == recoilEndTick) {
                         recallStartLocation = hoveredLocation;
                         previousRecallLocation = hoveredLocation.clone();
@@ -2131,7 +2169,7 @@ public final class OathboundKnight extends BlightedEntity {
                 previousRecallLocation = recallLocation.clone();
                 transitionBlade.teleport(recallLocation);
                 applyTransform(transitionBlade, transitionRecallBlade(tipTrailingDirection, yawRadians, recallScale), 1);
-                drawLineWithDustTransition(handLocation, recallLocation, 0.75, SCULK_TETHER_DUST);
+                drawLine(handLocation, recallLocation, 0.75, SCULK_TETHER_DUST);
                 entity.setRotation((float) Math.toDegrees(yawRadians), (float) interpolate(blastPitch, 0f, recallProgress));
 
                 if (ticks >= totalTicks) {
@@ -2493,47 +2531,32 @@ public final class OathboundKnight extends BlightedEntity {
         var leftEnd = leftStart.clone().add(direction.clone().multiply(CHARGE_CORRIDOR_LENGTH));
         var rightEnd = rightStart.clone().add(direction.clone().multiply(CHARGE_CORRIDOR_LENGTH));
 
-        if (locked) {
-            drawLineWithDustOptions(leftStart, leftEnd, 0.9, SCULK_CORE_DUST);
-            drawLineWithDustOptions(rightStart, rightEnd, 0.9, SCULK_CORE_DUST);
-            var waveDistance = Math.min(CHARGE_CORRIDOR_LENGTH, 1.5 + lockTick * 2.5);
-            var waveLeft = leftStart.clone().add(direction.clone().multiply(waveDistance));
-            var waveRight = rightStart.clone().add(direction.clone().multiply(waveDistance));
-            drawLineWithDustOptions(waveLeft, waveRight, 0.45, SCULK_CORE_DUST);
-        } else {
-            drawLineWithDustTransition(leftStart, leftEnd, 1.1, SCULK_EDGE_DUST);
-            drawLineWithDustTransition(rightStart, rightEnd, 1.1, SCULK_EDGE_DUST);
-        }
+        var railDust = locked ? SCULK_CORE_DUST : SCULK_TELEGRAPH_DUST;
+        var spacing = locked ? 0.9 : 1.1;
+        drawLine(leftStart, leftEnd, spacing, railDust);
+        drawLine(rightStart, rightEnd, spacing, railDust);
+        if (!locked) return;
+
+        var waveDistance = Math.min(CHARGE_CORRIDOR_LENGTH, 1.5 + lockTick * 2.5);
+        var waveLeft = leftStart.clone().add(direction.clone().multiply(waveDistance));
+        var waveRight = rightStart.clone().add(direction.clone().multiply(waveDistance));
+        drawLine(waveLeft, waveRight, 0.45, SCULK_CORE_DUST);
     }
 
-    private void drawLineWithDustTransition(Location startLocation, Location endLocation, double stepDistance, Particle.DustTransition dustTransition) {
-        var world = startLocation.getWorld();
-        if (world == null || !world.equals(endLocation.getWorld())) return;
+    private void drawLine(Location start, Location end, double step, Particle.DustOptions dust) {
+        var world = start.getWorld();
+        if (world == null || !world.equals(end.getWorld())) return;
 
-        var delta = endLocation.toVector().subtract(startLocation.toVector());
+        var delta = end.toVector().subtract(start.toVector());
         var length = delta.length();
         if (length < 0.2) return;
 
         var direction = delta.multiply(1.0 / length);
-        var spacing = Math.max(stepDistance, length / MAXIMUM_DUST_LINE_POINTS);
+        var spacing = Math.max(step, length / MAXIMUM_DUST_LINE_POINTS);
+        var particle = dust instanceof Particle.DustTransition ? Particle.DUST_COLOR_TRANSITION : Particle.DUST;
         for (var distance = 0.6; distance < length; distance += spacing) {
-            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, startLocation.clone().add(direction.clone().multiply(distance)),
-                    1, 0.02, 0.02, 0.02, 0, dustTransition);
-        }
-    }
-
-    private void drawLineWithDustOptions(Location startLocation, Location endLocation, double stepDistance, Particle.DustOptions dustOptions) {
-        var world = startLocation.getWorld();
-        if (world == null || !world.equals(endLocation.getWorld())) return;
-
-        var delta = endLocation.toVector().subtract(startLocation.toVector());
-        var length = delta.length();
-        if (length < 0.2) return;
-
-        var direction = delta.multiply(1.0 / length);
-        for (var distance = 0.6; distance < length; distance += stepDistance) {
-            world.spawnParticle(Particle.DUST, startLocation.clone().add(direction.clone().multiply(distance)),
-                    1, 0.02, 0.02, 0.02, 0, dustOptions);
+            var point = start.clone().add(direction.clone().multiply(distance));
+            world.spawnParticle(particle, point, 1, 0.02, 0.02, 0.02, 0, dust);
         }
     }
 
@@ -2546,18 +2569,51 @@ public final class OathboundKnight extends BlightedEntity {
         }
     }
 
-    private void drawHorizontalRing(Location centerLocation, double radius, int pointCount, Object dustData) {
-        var world = centerLocation.getWorld();
+    private static double surfaceY(World world, double x, double z, double referenceY) {
+        var origin = new Location(world, x, referenceY + 1.8, z);
+        // ponytail: kept — a visual ring must never load a neighboring chunk.
+        if (!world.isChunkLoaded(origin.getBlockX() >> 4, origin.getBlockZ() >> 4)) return referenceY;
+        var hit = world.rayTraceBlocks(origin, new Vector(0, -1, 0), 4.0, FluidCollisionMode.NEVER, true);
+        return hit != null ? hit.getHitPosition().getY() : referenceY;
+    }
+
+    private void drawHorizontalRing(Location center, double radius, Particle.DustOptions dust, boolean snapToTerrain) {
+        var world = center.getWorld();
         if (world == null) return;
-        for (var pointIndex = 0; pointIndex < pointCount; pointIndex++) {
-            var angle = (2.0 * Math.PI / pointCount) * pointIndex;
-            var point = centerLocation.clone().add(Math.cos(angle) * radius, 0.12, Math.sin(angle) * radius);
-            if (dustData instanceof Particle.DustTransition transition) {
-                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0, transition);
-            } else if (dustData instanceof Particle.DustOptions options) {
-                world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, options);
-            }
+        var pointCount = Math.max(18, (int) Math.ceil(radius * 6.0));
+        var particle = dust instanceof Particle.DustTransition ? Particle.DUST_COLOR_TRANSITION : Particle.DUST;
+        for (var index = 0; index < pointCount; index++) {
+            var angle = (2.0 * Math.PI / pointCount) * index;
+            var x = center.getX() + Math.cos(angle) * radius;
+            var z = center.getZ() + Math.sin(angle) * radius;
+            var y = snapToTerrain ? surfaceY(world, x, z, center.getY()) + 0.14 : center.getY();
+            world.spawnParticle(particle, new Location(world, x, y, z), 1, 0, 0, 0, 0, dust);
         }
+    }
+
+    private void spawnExpandingShockwave(Location center, double maxRadius, int waveTicks) {
+        var world = center.getWorld();
+        if (world == null) return;
+        trackTask(new BukkitRunnable() {
+            private int step;
+
+            @Override
+            public void run() {
+                if (!isAlive() || !world.equals(entity.getWorld())) {
+                    activeTasks.remove(this);
+                    cancel();
+                    return;
+                }
+                var progress = step / (double) (waveTicks - 1);
+                var radius = maxRadius * interpolate(0.25, 1.0, progress);
+                drawHorizontalRing(center, radius * 0.72, SCULK_DARK_RIBBON_DUST, true);
+                drawHorizontalRing(center, radius, step < 2 ? SCULK_CORE_DUST : SCULK_EDGE_DUST, true);
+                if (++step == waveTicks) {
+                    activeTasks.remove(this);
+                    cancel();
+                }
+            }
+        }, 1L, 1L);
     }
 
     private void drawImpactShockwaveRing(Location centerLocation, Vector normalDirection, double radius, int pointCount) {
@@ -2759,7 +2815,10 @@ public final class OathboundKnight extends BlightedEntity {
             world.playSound(location, Sound.ITEM_SHIELD_BREAK, 1.4f, 0.55f);
             world.playSound(location, Sound.BLOCK_ANVIL_BREAK, 1.3f, 0.65f);
             world.playSound(location, Sound.ENTITY_WARDEN_DEATH, 0.8f, 0.7f);
-            world.spawnParticle(Particle.SCULK_CHARGE_POP, location.clone().add(0, 1.5, 0), 28, 0.8, 0.9, 0.8, 0.08);
+            var center = location.clone().add(0, 1.5, 0);
+            world.spawnParticle(Particle.FLASH, center, 1, 0, 0, 0, 0, SCULK_CORE_DUST.getColor());
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, center, 30, 0.9, 1.1, 0.9, 0, SCULK_CONICAL_WALL_DUST);
+            world.spawnParticle(Particle.SCULK_CHARGE_POP, center, 28, 0.8, 0.9, 0.8, 0.08);
         }
     }
 }
