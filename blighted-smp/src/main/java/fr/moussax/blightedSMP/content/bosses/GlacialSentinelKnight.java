@@ -134,6 +134,8 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     private static final double KITE_DISTANCE_GAIN_THRESHOLD = 2.4;
     private static final int TARGET_NOTICE_TICKS = 4;
     private static final int RECOVERY_BREATHER_TICKS = 24;
+    private static final float STAGGER_PITCH_DEGREES = 22f;
+    private static final int STAGGER_VAPOR_INTERVAL_TICKS = 4;
     private static final int COMBO_WINDOW_TICKS = 50;
 
     private static final int COOLDOWN_SLAM_PHASE_ONE = 115;
@@ -1231,12 +1233,13 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         player.setVelocity(away.multiply(0.92).setY(0.36));
                     }
                     triggerConeIceSpikes(entity.getLocation(), direction, slamHitIds);
-                    staggered = true;
+                    beginStagger();
                     blade.setGlowColorOverride(PALE_CYAN);
                     blade.setGlowing(true);
                     return;
                 }
 
+                if (staggered && (tick - slamEnd) % STAGGER_VAPOR_INTERVAL_TICKS == 0) emitStaggerVapor();
                 if (tick <= stuckEnd) {
                     var stuckTick = tick - slamEnd;
                     if (stuckTick % 3 == 0) {
@@ -1245,7 +1248,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         world.spawnParticle(Particle.WHITE_ASH, frost, 2, 0.2, 0.35, 0.2, 0.01);
                     }
                     var shakeDecay = Math.max(0.0, 1.0 - stuckTick / 7.0);
-                    applyTransform(blade, embeddedVertical(GREATSWORD_SCALE, yawRadians, (float) Math.toRadians(-8.0),
+                    applyTransform(blade, embeddedVertical(GREATSWORD_SCALE, yawRadians, BREAKER_EMBED_TILT,
                             (float) (Math.sin(stuckTick * 2.4) * 0.07 * shakeDecay)), 1);
                     return;
                 }
@@ -1283,7 +1286,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
             private void cleanup(boolean handCatch) {
                 activeTasks.remove(this);
-                staggered = false;
+                endStagger();
                 releaseBladeToMainHand(blade, handCatch);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
@@ -1527,12 +1530,13 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
                         var away = horizontalDirectionTo(detonateCenter, player.getLocation());
                         player.setVelocity(away.multiply(wasFrosted ? 1.45 : 0.95).setY(wasFrosted ? 0.52 : 0.32));
                     }
-                    staggered = true;
+                    beginStagger();
                     blade.setGlowColorOverride(PALE_CYAN);
                     blade.setGlowing(true);
                     return;
                 }
 
+                if (staggered && (tick - crackEnd - 1) % STAGGER_VAPOR_INTERVAL_TICKS == 0) emitStaggerVapor();
                 if (tick <= punishEnd) {
                     if (tick % 6 == 0) {
                         world.spawnParticle(Particle.WHITE_ASH, entity.getLocation().add(0, 1.2, 0), 3, 0.4, 0.5, 0.4, 0.01);
@@ -1573,7 +1577,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
             private void cleanup(boolean handCatch) {
                 activeTasks.remove(this);
-                staggered = false;
+                endStagger();
                 releaseBladeToMainHand(blade, handCatch);
                 if (entity instanceof Mob mob) mob.setAI(true);
                 if (isAlive()) {
@@ -1972,6 +1976,28 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         }
     }
 
+    private void beginStagger() {
+        staggered = true;
+        var location = entity.getLocation();
+        entity.setRotation(location.getYaw(), STAGGER_PITCH_DEGREES);
+        entity.getWorld().playSound(location, Sound.BLOCK_ICE_BREAK, 0.85f, 0.75f);
+        emitStaggerVapor();
+    }
+
+    private void emitStaggerVapor() {
+        var world = entity.getWorld();
+        var torso = entity.getLocation().add(0, BOSS_HEIGHT * 0.55, 0);
+        world.spawnParticle(Particle.SNOWFLAKE, torso, 3, 0.38, 0.42, 0.38, 0.02);
+        world.spawnParticle(Particle.DUST_COLOR_TRANSITION, torso, 2, 0.35, 0.4, 0.35, 0, CYAN_WHITE_DUST);
+    }
+
+    private void endStagger() {
+        if (!staggered) return;
+        staggered = false;
+        if (!isAlive()) return;
+        entity.setRotation(entity.getLocation().getYaw(), 0f);
+    }
+
     private boolean isFrosted(Player player) {
         return player.hasPotionEffect(PotionEffectType.FREEZING) || player.getFreezeTicks() >= FREEZE_THRESHOLD_TICKS;
     }
@@ -2104,7 +2130,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
 
             @Override
             public void run() {
-                if (step >= waveTicks) {
+                if (step >= waveTicks || !isAlive() || !world.equals(entity.getWorld())) {
                     activeTasks.remove(this);
                     cancel();
                     return;
@@ -2327,7 +2353,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         }
         activeDisplayIds.clear();
         transitionBlockChanges.restoreAll();
-        staggered = false;
+        endStagger();
         transitionInProgress = false;
         setMainHandEquipped(true);
         setPerformingAbility(false);
@@ -2431,8 +2457,10 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
     }
 
     private static double surfaceY(World world, double x, double z, double referenceY) {
-        var hit = world.rayTraceBlocks(new Location(world, x, referenceY + 1.8, z),
-                new Vector(0, -1, 0), 4.0, FluidCollisionMode.NEVER, true);
+        var origin = new Location(world, x, referenceY + 1.8, z);
+        // ponytail: kept — a terrain trace can load a neighboring chunk.
+        if (!world.isChunkLoaded(origin.getBlockX() >> 4, origin.getBlockZ() >> 4)) return referenceY;
+        var hit = world.rayTraceBlocks(origin, new Vector(0, -1, 0), 4.0, FluidCollisionMode.NEVER, true);
         return hit != null ? hit.getHitPosition().getY() : referenceY;
     }
 
@@ -2507,7 +2535,7 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
         }
     }
 
-    private void drawBladeCleaveArc(Location center, float centerYawDegrees, double radius, Object dustData) {
+    private void drawBladeCleaveArc(Location center, float centerYawDegrees, double radius, Particle.DustTransition dust) {
         var world = center.getWorld();
         if (world == null) return;
         var baseYawRadians = Math.toRadians(centerYawDegrees);
@@ -2518,29 +2546,21 @@ public final class GlacialSentinelKnight extends BlightedEntity implements Liste
             var x = center.getX() - Math.sin(angle) * radius;
             var z = center.getZ() + Math.cos(angle) * radius;
             var point = new Location(world, x, surfaceY(world, x, z, center.getY()) + 0.25, z);
-            if (dustData instanceof Particle.DustTransition transition) {
-                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.02, 0.02, 0.02, 0, transition);
-            } else if (dustData instanceof Particle.DustOptions options) {
-                world.spawnParticle(Particle.DUST, point, 1, 0.02, 0.02, 0.02, 0, options);
-            }
+            world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0.02, 0.02, 0.02, 0, dust);
         }
     }
 
-    private void drawHorizontalRing(Location center, double radius, Object dustData, boolean snapToTerrain) {
+    private void drawHorizontalRing(Location center, double radius, Particle.DustOptions dust, boolean snapToTerrain) {
         var world = center.getWorld();
         if (world == null) return;
         var pointCount = Math.max(18, (int) Math.ceil(radius * 6.0));
+        var particle = dust instanceof Particle.DustTransition ? Particle.DUST_COLOR_TRANSITION : Particle.DUST;
         for (var index = 0; index < pointCount; index++) {
             var angle = (2.0 * Math.PI / pointCount) * index;
             var x = center.getX() + Math.cos(angle) * radius;
             var z = center.getZ() + Math.sin(angle) * radius;
             var y = snapToTerrain ? surfaceY(world, x, z, center.getY()) + 0.14 : center.getY();
-            var point = new Location(world, x, y, z);
-            if (dustData instanceof Particle.DustTransition transition) {
-                world.spawnParticle(Particle.DUST_COLOR_TRANSITION, point, 1, 0, 0, 0, 0, transition);
-            } else if (dustData instanceof Particle.DustOptions options) {
-                world.spawnParticle(Particle.DUST, point, 1, 0, 0, 0, 0, options);
-            }
+            world.spawnParticle(particle, new Location(world, x, y, z), 1, 0, 0, 0, 0, dust);
         }
     }
 }
