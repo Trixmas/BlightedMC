@@ -2,6 +2,7 @@ package fr.moussax.blightedSMP.content.bosses;
 
 import fr.moussax.blightedSMP.content.bosses.AstralRemnantKnight.AstralCombat;
 import fr.moussax.blightedSMP.content.bosses.GlacialSentinelKnight.GlacialCombat;
+import fr.moussax.blightedSMP.content.bosses.InfernalWardenKnight.WardenCombat;
 import fr.moussax.blightedSMP.content.bosses.KnightCombat.Target;
 import fr.moussax.blightedSMP.content.bosses.OathboundKnight.OathboundCombat;
 import org.bukkit.entity.Player;
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 import static fr.moussax.blightedSMP.content.bosses.AstralRemnantKnight.AbilityType.*;
 import static fr.moussax.blightedSMP.content.bosses.GlacialSentinelKnight.AbilityType.*;
+import static fr.moussax.blightedSMP.content.bosses.InfernalWardenKnight.AbilityType.*;
 import static fr.moussax.blightedSMP.content.bosses.OathboundKnight.AbilityType.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -340,6 +342,43 @@ class KnightCombatPoliciesTest {
         assertTrue(oathbound.handleNotice(112, () -> targets));
         assertEquals(List.of(SWORD_THROW), casts);
         assertEquals(0, chargeChecks);
+    }
+
+    @Test
+    void wardenDispatchNowStartsOnceAndRecordsCooldown() {
+        var warden = new WardenCombat(
+                _ -> visible, _ -> true, _ -> true, _ -> {},
+                (ability, _) -> casts.add(ability));
+        warden.enterPhase(2);
+        assertTrue(warden.isReady(INFERNAL_CHAINS, 100));
+        assertTrue(warden.dispatchNow(INFERNAL_CHAINS, first, 100, 1));
+        assertEquals(List.of(INFERNAL_CHAINS), casts);
+        assertFalse(warden.isReady(INFERNAL_CHAINS, 201));
+        assertTrue(warden.isReady(INFERNAL_CHAINS, 202));
+        assertTrue(warden.wasLastSpecial(INFERNAL_CHAINS));
+    }
+
+    @Test
+    void wardenGatesHellboundPriorityAndWeightsShieldsAndDistance() {
+        var warden = new WardenCombat(
+                _ -> visible, _ -> true, _ -> true, _ -> {},
+                (ability, _) -> casts.add(ability));
+        warden.enterPhase(3);
+        assertFalse(warden.hasPriority(HELLBOUND));
+        warden.recordProjectileHit(100);
+        warden.recordProjectileHit(105);
+        assertTrue(warden.hasPriority(HELLBOUND));
+
+        var nearTargets = List.of(new Target(first, 6.0));
+        var farTargets = List.of(new Target(first, 14.0));
+        assertEquals(3.0, warden.candidate(INFERNAL_SLAM, nearTargets, 6.0, 110).weight(), 0.0001);
+        assertEquals(4.8, warden.candidate(INFERNAL_SLAM, farTargets, 14.0, 110).weight(), 0.0001);
+
+        var baseBreaker = warden.candidate(BASTION_BREAKER, nearTargets, 6.0, 110).weight();
+        warden.recordShieldBlock(108);
+        warden.recordShieldBlock(109);
+        assertEquals(baseBreaker + 4.0, warden.candidate(BASTION_BREAKER, nearTargets, 6.0, 110).weight(), 0.0001);
+        assertEquals(3.0, warden.candidate(INFERNAL_SLAM, nearTargets, 6.0, 110).weight(), 0.0001);
     }
 
     private static Player player() {

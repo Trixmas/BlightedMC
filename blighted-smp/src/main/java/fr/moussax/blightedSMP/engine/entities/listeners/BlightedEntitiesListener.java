@@ -3,6 +3,7 @@ package fr.moussax.blightedSMP.engine.entities.listeners;
 import fr.moussax.blightedSMP.BlightedSMP;
 import fr.moussax.blightedSMP.content.bosses.AstralRemnantKnight;
 import fr.moussax.blightedSMP.content.bosses.GlacialSentinelKnight;
+import fr.moussax.blightedSMP.content.bosses.InfernalWardenKnight;
 import fr.moussax.blightedSMP.content.bosses.OathboundKnight;
 import fr.moussax.blightedSMP.engine.entities.BlightedEntity;
 import fr.moussax.blightedSMP.engine.entities.EntityManager;
@@ -285,7 +286,7 @@ public final class BlightedEntitiesListener implements Listener {
 
         for (var wrapper : EntityManager.getActiveEntities()) {
             if (wrapper instanceof AstralRemnantKnight || wrapper instanceof GlacialSentinelKnight
-                    || wrapper instanceof OathboundKnight) {
+                    || wrapper instanceof OathboundKnight || wrapper instanceof InfernalWardenKnight) {
                 wrapper.cleanup();
                 continue;
             }

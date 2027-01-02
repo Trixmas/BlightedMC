@@ -257,7 +257,15 @@ abstract class KnightCombat<A extends Enum<A>> {
     }
 
     private boolean dispatch(A ability, Target target, int now, int combatantCount) {
-        var cooldown = start(ability, target.player(), combatantCount);
+        return dispatchNow(ability, target.player(), now, combatantCount);
+    }
+
+    /**
+     * Starts an already-chosen special immediately (bypassing notice/draw) and records its
+     * cooldown, last special, and kite reset only when {@link #start} returns a positive cooldown.
+     */
+    boolean dispatchNow(A ability, Player target, int now, int combatantCount) {
+        var cooldown = start(ability, target, combatantCount);
         if (cooldown <= 0) return false;
         readyTicks.put(ability, now + cooldown);
         lastSpecial = ability;
